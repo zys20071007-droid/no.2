@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>視覺辨識與空間區域互動 — 網頁版展示</title>
+  <title>視覺辨識與空間區域互動 — 網頁版雙手展示</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <main class="container">
     <h1>視覺辨識與空間區域互動（Web Demo）</h1>
-    <p class="subtitle">即時手部關鍵點偵測、ROI 空間區域限制與意圖狀態機展示</p>
+    <p class="subtitle">即時雙手關鍵點偵測、ROI 空間區域限制與意圖狀態機展示</p>
 
     <div class="controls">
-      <button id="btnStart" type="button">啟動鏡頭與辨識</button>
+      <button id="btnStart" type="button">啟動鏡頭與雙手辨識</button>
       <button id="btnStop" type="button" disabled>停止鏡頭</button>
       <button id="btnReset" type="button">重設狀態 (IDLE)</button>
     </div>
@@ -29,11 +29,11 @@
       <canvas id="overlay" width="960" height="540"></canvas>
     </div>
 
-    <p id="logBanner" class="banner">點擊「啟動鏡頭與辨識」，將張開手掌放入白框內維持 0.6 秒即可啟動操作模式。</p>
+    <p id="logBanner" class="banner">點擊「啟動鏡頭與雙手辨識」，將張開手掌放入框內維持 0.6 秒即可啟動操作模式。</p>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js" crossorigin="anonymous"></script>
   <script src="./app.js"></script>
 </body>
 </html>

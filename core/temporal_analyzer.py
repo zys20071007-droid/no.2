@@ -1,97 +1,132 @@
 import math
-import time
-from collections import deque
+from collections import Counter, deque
 
 
 class TemporalAnalyzer:
-    def __init__(self, window_size: int = 12, swipe_scale_factor: float = 1.6, hold_frames: int = 5):
-        self.window_size = window_size
-        self.swipe_scale_factor = swipe_scale_factor
+    def __init__(
+        self,
+        hold_frames: int = 4,
+        frame_step_swipe_factor: float = 0.16,
+        frame_step_scroll_factor: float = 0.14,
+        stillness_threshold: float = 0.10,
+        recenter_tolerance: float = 0.35,
+        lost_frame_grace: int = 4,
+    ):
         self.hold_frames = hold_frames
-        self.history = deque(maxlen=window_size)
-        self.gesture_buffer = deque(maxlen=hold_frames)
-        self.last_swipe_time = 0.0
+        self.frame_step_swipe_factor = frame_step_swipe_factor
+        self.frame_step_scroll_factor = frame_step_scroll_factor
+        self.stillness_threshold = stillness_threshold
+        self.recenter_tolerance = recenter_tolerance
+        self.lost_frame_grace = lost_frame_grace
+
+        self._prev_cursor = None
+        self._anchor_cursor = None
+        self._lost_frames = 0
+        self._gesture_buf = deque(maxlen=hold_frames)
+        self._prev_two_hand_dist = None
+
+    def notify_hand_lost(self):
+        self._lost_frames += 1
+        if self._lost_frames > self.lost_frame_grace:
+            self.reset()
 
     def reset(self):
-        self.history.clear()
-        self.gesture_buffer.clear()
+        self._prev_cursor = None
+        self._anchor_cursor = None
+        self._lost_frames = 0
+        self._gesture_buf.clear()
+        self._prev_two_hand_dist = None
 
-    def classify_static_gesture(self, feat: dict) -> str:
-        ext = feat["extended"]  # [thumb, index, middle, ring, pinky]
-        count = feat["extended_count"]
+    def set_anchor(self, cursor_pos):
+        self._anchor_cursor = cursor_pos
 
+    @staticmethod
+    def _classify_static(feat: dict) -> str:
+        thumb, index, middle, ring, pinky = feat["extended"]
+        pinch_norm = feat.get("pinch_dist_norm", 1.0)
+        count = sum(1 for x in feat["extended"] if x)
+
+        if pinch_norm < 0.32 and middle and ring:
+            return "PINCH"
+        if count >= 4:
+            return "HOLD_OPEN"
         if count == 0:
             return "FIST"
-        if count == 5:
-            return "OPEN_PALM"
-        if ext[1] and not ext[2] and not ext[3] and not ext[4]:
-            return "POINT_UP"
-        if ext[1] and ext[2] and not ext[3] and not ext[4]:
-            return "PEACE"
+        if index and not middle and not ring and not pinky:
+            return "POINT_SCROLL"
         return "OTHER"
 
-    def update(self, feat: dict, now: float | None = None):
-        """
-        回傳字典:
-          static_gesture: 經多幀確認後的靜態手勢
-          dynamic_event: "SWIPE_LEFT" | "SWIPE_RIGHT" | "SWIPE_UP" | "SWIPE_DOWN" | None
-          palm_delta: (dx, dy) 相對於前一幀的正規化位移
-        """
-        if now is None:
-            now = time.perf_counter()
+    def update(self, primary_feat: dict, now: float, secondary_feat=None) -> dict:
+        self._lost_frames = 0
+        cx, cy = primary_feat.get("index_tip", primary_feat["palm_center"])
+        px, py = primary_feat["palm_center"]
+        scale = max(primary_feat["palm_scale"], 1e-4)
 
-        palm_x, palm_y = feat["palm_center"]
-        scale = max(feat["palm_scale"], 1e-4)
+        raw_gesture = self._classify_static(primary_feat)
+        self._gesture_buf.append(raw_gesture)
 
-        prev_x, prev_y = (self.history[-1]["x"], self.history[-1]["y"]) if self.history else (palm_x, palm_y)
-        dx = palm_x - prev_x
-        dy = palm_y - prev_y
+        stable_gesture = "NONE"
+        if len(self._gesture_buf) >= self.hold_frames:
+            top_g, top_cnt = Counter(self._gesture_buf).most_common(1)[0]
+            if top_cnt >= max(3, self.hold_frames - 1):
+                stable_gesture = top_g
 
-        self.history.append({"t": now, "x": palm_x, "y": palm_y, "scale": scale})
+        # 兩幀相對位移（追蹤食指指尖）
+        if self._prev_cursor is not None:
+            prev_x, prev_y = self._prev_cursor
+            dx = cx - prev_x
+            dy = cy - prev_y
+        else:
+            dx, dy = 0.0, 0.0
 
-        raw_static = self.classify_static_gesture(feat)
-        self.gesture_buffer.append(raw_static)
+        self._prev_cursor = (cx, cy)
+        step_dist = math.hypot(dx, dy)
+        norm_speed = step_dist / scale
+        is_steady = norm_speed <= self.stillness_threshold
 
-        confirmed_static = "NONE"
-        if len(self.gesture_buffer) == self.hold_frames and len(set(self.gesture_buffer)) == 1:
-            confirmed_static = self.gesture_buffer[0]
+        if self._anchor_cursor is None:
+            self._anchor_cursor = (cx, cy)
+        ax, ay = self._anchor_cursor
+        dist_from_anchor = math.hypot(cx - ax, cy - ay) / scale
+        is_recentered = is_steady and (dist_from_anchor <= self.recenter_tolerance)
 
-        dynamic_event = self._detect_swipe(now)
+        dynamic_event = None
+        scroll_amount = 0.0
+
+        if secondary_feat is not None:
+            sx, sy = secondary_feat["palm_center"]
+            dist = math.hypot(px - sx, py - sy)
+            if self._prev_two_hand_dist is not None:
+                diff = dist - self._prev_two_hand_dist
+                if diff > scale * 0.60:
+                    dynamic_event = "TWO_HAND_SPREAD"
+                    self._prev_two_hand_dist = None
+                elif diff < -scale * 0.60:
+                    dynamic_event = "TWO_HAND_CLOSE"
+                    self._prev_two_hand_dist = None
+                else:
+                    self._prev_two_hand_dist = dist
+            else:
+                self._prev_two_hand_dist = dist
+        else:
+            self._prev_two_hand_dist = None
+            swipe_thresh = scale * self.frame_step_swipe_factor
+            scroll_thresh = scale * self.frame_step_scroll_factor
+
+            # 1. 左右（含左下／右下扇區）兩幀位移 -> 切換視窗
+            if abs(dx) >= swipe_thresh and abs(dx) >= abs(dy) * 0.85:
+                dynamic_event = "SWIPE_RIGHT" if dx > 0 else "SWIPE_LEFT"
+            # 2. 上下兩幀位移 -> 依正規化位移量 (dy / scale) 決定滑動量
+            elif abs(dy) >= scroll_thresh and abs(dy) >= abs(dx) * 1.15:
+                dynamic_event = "SCROLL_DOWN" if dy > 0 else "SCROLL_UP"
+                scroll_amount = dy / scale
 
         return {
-            "static_gesture": confirmed_static,
+            "static_gesture": stable_gesture,
             "dynamic_event": dynamic_event,
+            "scroll_amount": scroll_amount,
             "palm_delta": (dx, dy),
+            "palm_center": (cx, cy),
+            "is_steady": is_steady,
+            "is_recentered": is_recentered,
         }
-
-    def _detect_swipe(self, now: float) -> str | None:
-        # 避免連續揮動在極短時間內重複觸發
-        if now - self.last_swipe_time < 0.65:
-            return None
-        if len(self.history) < 6:
-            return None
-
-        first = self.history[0]
-        last = self.history[-1]
-        if last["t"] - first["t"] > 0.75:
-            return None
-
-        avg_scale = sum(item["scale"] for item in self.history) / len(self.history)
-        threshold = avg_scale * self.swipe_scale_factor
-
-        total_dx = last["x"] - first["x"]
-        total_dy = last["y"] - first["y"]
-        abs_dx = abs(total_dx)
-        abs_dy = abs(total_dy)
-
-        if abs_dx > threshold and abs_dx > abs_dy * 2.2:
-            self.last_swipe_time = now
-            self.history.clear()
-            return "SWIPE_RIGHT" if total_dx > 0 else "SWIPE_LEFT"
-
-        if abs_dy > threshold and abs_dy > abs_dx * 2.2:
-            self.last_swipe_time = now
-            self.history.clear()
-            return "SWIPE_DOWN" if total_dy > 0 else "SWIPE_UP"
-
-        return None

@@ -2,48 +2,82 @@ import math
 
 
 class FeatureExtractor:
-    # 指尖與對應近端關節索引
-    FINGER_TIPS = [4, 8, 12, 16, 20]
-    FINGER_PIPS = [3, 6, 10, 14, 18]
+    """從 MediaPipe 21 個手部關鍵點萃取尺度正規化幾何特徵與指尖座標"""
+
+    def __init__(self):
+        self.WRIST = 0
+        self.THUMB_IP = 3
+        self.THUMB_TIP = 4
+
+        self.INDEX_MCP = 5
+        self.INDEX_PIP = 6
+        self.INDEX_TIP = 8
+
+        self.MIDDLE_MCP = 9
+        self.MIDDLE_PIP = 10
+        self.MIDDLE_TIP = 12
+
+        self.RING_MCP = 13
+        self.RING_PIP = 14
+        self.RING_TIP = 16
+
+        self.PINKY_MCP = 17
+        self.PINKY_PIP = 18
+        self.PINKY_TIP = 20
 
     @staticmethod
-    def _dist2d(p1, p2) -> float:
-        return math.hypot(p1[0] - p2[0], p1[1] - p2[1])
+    def _xy(pt):
+        if isinstance(pt, (tuple, list)):
+            return float(pt[0]), float(pt[1])
+        return float(pt.x), float(pt.y)
 
-    def extract(self, landmarks):
-        """
-        輸入單手 21 個正規化關鍵點 [(x, y, z), ...]
-        回傳字典:
-          palm_center: (nx, ny) 正規化掌心座標
-          palm_scale: 手腕(0) 到中指根部(9) 的 2D 距離
-          extended: [thumb, index, middle, ring, pinky] 布林清單
-          extended_count: 伸直手指數量 (0~5)
-        """
-        wrist = landmarks[0]
-        middle_mcp = landmarks[9]
-        palm_scale = max(self._dist2d(wrist, middle_mcp), 1e-5)
+    def _dist(self, p1, p2) -> float:
+        x1, y1 = self._xy(p1)
+        x2, y2 = self._xy(p2)
+        return math.hypot(x1 - x2, y1 - y2)
 
-        palm_x = (wrist[0] + middle_mcp[0]) * 0.5
-        palm_y = (wrist[1] + middle_mcp[1]) * 0.5
+    def extract(self, lms) -> dict:
+        wx, wy = self._xy(lms[self.WRIST])
+        ix, iy = self._xy(lms[self.INDEX_MCP])
+        mx, my = self._xy(lms[self.MIDDLE_MCP])
+        rx, ry = self._xy(lms[self.RING_MCP])
+        px, py = self._xy(lms[self.PINKY_MCP])
 
-        extended = []
-        # 拇指：比較指尖(4)與食指根部(5)距離 vs 拇指關節(3)與食指根部(5)距離（抗手掌旋轉較穩）
-        index_mcp = landmarks[5]
-        thumb_tip = landmarks[4]
-        thumb_ip = landmarks[3]
-        thumb_ext = self._dist2d(thumb_tip, index_mcp) > self._dist2d(thumb_ip, index_mcp) * 1.1
-        extended.append(thumb_ext)
+        # 1. 掌心中心（手腕與四指掌指關節平均）
+        palm_x = (wx + ix + mx + rx + px) / 5.0
+        palm_y = (wy + iy + my + ry + py) / 5.0
 
-        # 其餘四指：指尖到手腕距離 > PIP 關節到手腕距離
-        for tip_idx, pip_idx in zip(self.FINGER_TIPS[1:], self.FINGER_PIPS[1:]):
-            tip = landmarks[tip_idx]
-            pip = landmarks[pip_idx]
-            is_ext = self._dist2d(tip, wrist) > self._dist2d(pip, wrist) * 1.05
-            extended.append(is_ext)
+        # 2. 尺度基準（手腕至中指掌指關節距離）
+        palm_scale = max(self._dist(lms[self.WRIST], lms[self.MIDDLE_MCP]), 1e-4)
+
+        # 3. 食指指尖座標（供微小幅度指尖輕撥追蹤）
+        index_tip = self._xy(lms[self.INDEX_TIP])
+
+        # 4. 五指伸展狀態判定
+        thumb_ext = self._dist(lms[self.THUMB_TIP], lms[self.PINKY_MCP]) > self._dist(
+            lms[self.THUMB_IP], lms[self.PINKY_MCP]
+        )
+        index_ext = self._dist(lms[self.INDEX_TIP], lms[self.WRIST]) > self._dist(
+            lms[self.INDEX_PIP], lms[self.WRIST]
+        )
+        middle_ext = self._dist(lms[self.MIDDLE_TIP], lms[self.WRIST]) > self._dist(
+            lms[self.MIDDLE_PIP], lms[self.WRIST]
+        )
+        ring_ext = self._dist(lms[self.RING_TIP], lms[self.WRIST]) > self._dist(
+            lms[self.RING_PIP], lms[self.WRIST]
+        )
+        pinky_ext = self._dist(lms[self.PINKY_TIP], lms[self.WRIST]) > self._dist(
+            lms[self.PINKY_PIP], lms[self.WRIST]
+        )
+
+        # 5. 拇指與食指捏合距離（除以掌心尺度正規化）
+        pinch_dist = self._dist(lms[self.THUMB_TIP], lms[self.INDEX_TIP])
+        pinch_dist_norm = pinch_dist / palm_scale
 
         return {
             "palm_center": (palm_x, palm_y),
+            "index_tip": index_tip,
             "palm_scale": palm_scale,
-            "extended": extended,
-            "extended_count": sum(1 for x in extended if x),
+            "extended": (thumb_ext, index_ext, middle_ext, ring_ext, pinky_ext),
+            "pinch_dist_norm": pinch_dist_norm,
         }

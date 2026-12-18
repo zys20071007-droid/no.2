@@ -1,30 +1,79 @@
+active_profile: "pc_default"
+
 scroll:
-  gain: -120.0
-  min_interval_sec: 0.03
+  gain: 28.0
+  min_ticks: 3
+  max_ticks: 30
 
-# 單次觸發手勢／事件映射
-# type 支援:
-#   - hotkey: keys 清單（如 ["alt", "tab"] 或 ["alt", "shift", "tab"]）
-#   - media: key 支援 "play_pause" | "volume_up" | "volume_down" | "mute"
-#   - launch_app: command 可為字串或參數清單（例如 "calc.exe" 或 "notepad.exe"）
-bindings:
-  SWIPE_RIGHT:
-    type: hotkey
-    keys: ["alt", "tab"]
-    label: "Next Window"
+profiles:
+  pc_default:
+    SWIPE_RIGHT:
+      intent: "NEXT_WINDOW"
+      type: "hotkey"
+      keys: ["alt", "tab"]
+      label: "PC: Next Window"
+    SWIPE_LEFT:
+      intent: "PREV_WINDOW"
+      type: "hotkey"
+      keys: ["alt", "shift", "tab"]
+      label: "PC: Prev Window"
+    SCROLL_UP:
+      intent: "DYNAMIC_SCROLL_UP"
+      type: "scroll_dynamic"
+      label: "PC: Scroll Up"
+    SCROLL_DOWN:
+      intent: "DYNAMIC_SCROLL_DOWN"
+      type: "scroll_dynamic"
+      label: "PC: Scroll Down"
+    PINCH:
+      intent: "MEDIA_TOGGLE"
+      type: "media"
+      key: "play_pause"
+      label: "PC: Play / Pause"
+    TWO_HAND_SPREAD:
+      intent: "ZOOM_IN"
+      type: "hotkey"
+      keys: ["ctrl", "+"]
+      label: "PC: Zoom In"
+    TWO_HAND_CLOSE:
+      intent: "ZOOM_OUT"
+      type: "hotkey"
+      keys: ["ctrl", "-"]
+      label: "PC: Zoom Out"
 
-  SWIPE_LEFT:
-    type: hotkey
-    keys: ["alt", "shift", "tab"]
-    label: "Prev Window"
-
-  PEACE:
-    type: media
-    key: "play_pause"
-    label: "Media Play/Pause"
-
-    #範例：若想用手勢開記事本或計算機，取消下方註解即可
-    FIST_APP:
-    type: launch_app
-    command: "notepad.exe"
-    label: "Open Notepad"
+  smart_device:
+    SWIPE_RIGHT:
+      intent: "NEXT_CHANNEL"
+      type: "external_cmd"
+      command: "NEXT_MODE"
+      label: "Device: Next Mode"
+    SWIPE_LEFT:
+      intent: "PREV_CHANNEL"
+      type: "external_cmd"
+      command: "PREV_MODE"
+      label: "Device: Prev Mode"
+    SCROLL_UP:
+      intent: "VOLUME_UP_STEP"
+      type: "external_cmd"
+      command: "VOLUME_UP_STEP"
+      label: "Device: Volume Up"
+    SCROLL_DOWN:
+      intent: "VOLUME_DOWN_STEP"
+      type: "external_cmd"
+      command: "VOLUME_DOWN_STEP"
+      label: "Device: Volume Down"
+    PINCH:
+      intent: "POWER_TOGGLE"
+      type: "external_cmd"
+      command: "TOGGLE_POWER"
+      label: "Device: Power Toggle"
+    TWO_HAND_SPREAD:
+      intent: "LEVEL_UP"
+      type: "external_cmd"
+      command: "LEVEL_UP"
+      label: "Device: Level Up"
+    TWO_HAND_CLOSE:
+      intent: "LEVEL_DOWN"
+      type: "external_cmd"
+      command: "LEVEL_DOWN"
+      label: "Device: Level Down"

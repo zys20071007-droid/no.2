@@ -1,143 +1,132 @@
-import os
-import shlex
 import subprocess
 import time
 import yaml
-from pynput.keyboard import Controller as KeyController, Key
+from pynput.keyboard import Controller as KeyboardController, Key
 from pynput.mouse import Controller as MouseController
-
+from actions.external_bridge import ExternalBridge
 
 KEY_NAME_MAP = {
     "alt": Key.alt,
-    "shift": Key.shift,
     "ctrl": Key.ctrl,
-    "control": Key.ctrl,
-    "cmd": Key.cmd,
-    "win": Key.cmd,
+    "shift": Key.shift,
     "tab": Key.tab,
     "enter": Key.enter,
     "esc": Key.esc,
     "space": Key.space,
-    "left": Key.left,
-    "right": Key.right,
     "up": Key.up,
     "down": Key.down,
+    "left": Key.left,
+    "right": Key.right,
+    "page_up": Key.page_up,
+    "page_down": Key.page_down,
 }
 
 MEDIA_KEY_MAP = {
     "play_pause": Key.media_play_pause,
-    "volume_up": Key.media_volume_up,
-    "volume_down": Key.media_volume_down,
+    "next": Key.media_next,
+    "prev": Key.media_previous,
+    "vol_up": Key.media_volume_up,
+    "vol_down": Key.media_volume_down,
     "mute": Key.media_volume_mute,
 }
 
-
-def load_gesture_config(path: str = "config/gestures.yaml") -> dict:
-    if not os.path.exists(path):
-        return {}
-    with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+APP_WHITELIST = {
+    "notepad": ["notepad.exe"],
+    "calc": ["calc.exe"],
+}
 
 
 class OSExecutor:
-    def __init__(self, config_path: str = "config/gestures.yaml"):
-        cfg = load_gesture_config(config_path)
-        scroll_cfg = cfg.get("scroll", {})
-        self.scroll_gain = float(scroll_cfg.get("gain", -120.0))
-        self.scroll_min_interval = float(scroll_cfg.get("min_interval_sec", 0.03))
-        self.bindings = cfg.get("bindings", {})
-
-        self.kb = KeyController()
+    def __init__(self, gestures_path: str = "config/gestures.yaml", bridge=None):
+        self.gestures_path = gestures_path
+        self.keyboard = KeyboardController()
         self.mouse = MouseController()
-        self.last_scroll_ts = 0.0
+        self.bridge = bridge or ExternalBridge()
 
-    def _press_hotkey(self, keys: list[str]) -> bool:
-        resolved = []
-        for name in keys:
-            low = str(name).lower().strip()
-            if low in KEY_NAME_MAP:
-                resolved.append(KEY_NAME_MAP[low])
-            elif len(low) == 1:
-                resolved.append(low)
-        if not resolved:
-            return False
+        self.cfg = self._load_config()
+        self.profiles = self.cfg.get("profiles", {})
+        self.profile_names = list(self.profiles.keys()) or ["pc_default"]
+        self.active_profile = self.cfg.get("active_profile", self.profile_names[0])
+        if self.active_profile not in self.profiles:
+            self.active_profile = self.profile_names[0]
 
-        modifiers = resolved[:-1]
-        main_key = resolved[-1]
+        scroll_cfg = self.cfg.get("scroll", {})
+        self.scroll_gain = float(scroll_cfg.get("gain", 28.0))
+        self.scroll_min_ticks = int(scroll_cfg.get("min_ticks", 3))
+        self.scroll_max_ticks = int(scroll_cfg.get("max_ticks", 30))
 
-        if modifiers:
-            with self.kb.pressed(*modifiers):
-                self.kb.press(main_key)
-                self.kb.release(main_key)
-        else:
-            self.kb.press(main_key)
-            self.kb.release(main_key)
-        return True
-
-    def _press_media(self, media_name: str) -> bool:
-        key = MEDIA_KEY_MAP.get(str(media_name).lower().strip())
-        if not key:
-            return False
-        self.kb.press(key)
-        self.kb.release(key)
-        return True
-
-    def _launch_app(self, command) -> bool:
-        if not command:
-            return False
+    def _load_config(self) -> dict:
         try:
-            if isinstance(command, list):
-                args = command
-            else:
-                args = shlex.split(str(command), posix=False)
-            if not args:
-                return False
-            subprocess.Popen(args, shell=False)
-            return True
-        except OSError:
-            return False
+            with open(self.gestures_path, "r", encoding="utf-8") as f:
+                return yaml.safe_load(f) or {}
+        except FileNotFoundError:
+            return {}
 
-    def execute_action(self, action: str | None) -> str | None:
-        if not action:
-            return None
+    def cycle_profile(self) -> str:
+        if not self.profile_names:
+            return self.active_profile
+        idx = self.profile_names.index(self.active_profile)
+        self.active_profile = self.profile_names[(idx + 1) % len(self.profile_names)]
+        return self.active_profile
 
-        if action == "MODE_ACTIVATED":
-            return "System ARMED"
-        if action == "MODE_DEACTIVATED":
-            return "System IDLE"
-        if action == "MODE_TIMEOUT":
-            return "Idle Timeout -> IDLE"
+    def _press_hotkey(self, keys: list):
+        resolved = [KEY_NAME_MAP.get(str(k).lower(), k) for k in keys]
+        for k in resolved:
+            self.keyboard.press(k)
+        time.sleep(0.03)
+        for k in reversed(resolved):
+            self.keyboard.release(k)
 
-        rule = self.bindings.get(action)
-        if not isinstance(rule, dict):
-            return None
+    def execute_gesture_event(self, gesture_event: str, scroll_amount: float = 0.0):
+        if not gesture_event:
+            return None, None
 
-        act_type = str(rule.get("type", "")).strip()
-        label = str(rule.get("label", action))
+        if gesture_event == "MODE_ACTIVATED":
+            return "MODE_ACTIVATED", "System: ACTIVE"
+        if gesture_event == "MODE_DEACTIVATED":
+            return "MODE_DEACTIVATED", "System: IDLE"
+        if gesture_event == "MODE_TIMEOUT":
+            return "MODE_TIMEOUT", "System: Timeout -> IDLE"
+
+        profile_rules = self.profiles.get(self.active_profile, {})
+        rule = profile_rules.get(gesture_event)
+        if not rule:
+            return None, None
+
+        intent = rule.get("intent", gesture_event)
+        act_type = rule.get("type", "")
+        label = rule.get("label", intent)
 
         if act_type == "hotkey":
-            if self._press_hotkey(rule.get("keys", [])):
-                return label
-        elif act_type == "media":
-            if self._press_media(rule.get("key", "")):
-                return label
-        elif act_type == "launch_app":
-            if self._launch_app(rule.get("command")):
-                return label
+            self._press_hotkey(rule.get("keys", []))
+            return intent, label
 
-        return None
-
-    def execute_scroll(self, scroll_dy: float, now: float | None = None) -> bool:
-        if abs(scroll_dy) < 1e-5:
-            return False
-        if now is None:
-            now = time.perf_counter()
-        if now - self.last_scroll_ts < self.scroll_min_interval:
-            return False
-
-        ticks = int(scroll_dy * self.scroll_gain)
-        if ticks != 0:
+        elif act_type == "scroll_dynamic":
+            # 依手指正規化位移量等比例換算滾輪刻度（畫面座標 Y 往下為正，滾輪往下為負）
+            raw_ticks = int(round(abs(scroll_amount) * self.scroll_gain))
+            mag = max(self.scroll_min_ticks, min(self.scroll_max_ticks, raw_ticks))
+            direction = -1 if scroll_amount > 0 else 1
+            ticks = direction * mag
             self.mouse.scroll(0, ticks)
-            self.last_scroll_ts = now
-            return True
-        return False
+            return intent, f"{label} ({mag} ticks)"
+
+        elif act_type == "media":
+            m_key = MEDIA_KEY_MAP.get(str(rule.get("key", "")).lower())
+            if m_key:
+                self.keyboard.press(m_key)
+                self.keyboard.release(m_key)
+            return intent, label
+
+        elif act_type == "launch_app":
+            app_key = str(rule.get("app", "")).lower()
+            cmd = APP_WHITELIST.get(app_key)
+            if cmd:
+                subprocess.Popen(cmd)
+            return intent, label
+
+        elif act_type == "external_cmd":
+            command = rule.get("command", intent)
+            self.bridge.send_command(command, payload={"gesture": gesture_event, "amount": round(scroll_amount, 3)})
+            return intent, label
+
+        return intent, label

@@ -2,16 +2,26 @@ camera:
   device_index: 0
   width: 1280
   height: 720
-  target_fps: 60
+  target_fps: 30
+  max_num_hands: 2
+  min_detection_confidence: 0.45
+  min_tracking_confidence: 0.15
 roi:
   rect:
-  - 48
-  - 70
-  - 565
-  - 433
+  - 3
+  - 53
+  - 641
+  - 440
   polygon: []
+temporal:
+  hold_frames: 4
+  frame_step_swipe_factor: 0.15
+  frame_step_scroll_factor: 0.15
+  stillness_threshold: 0.1
+  recenter_tolerance: 0.35
+  lost_frame_grace: 4
 fsm:
   arming_hold_sec: 0.5
-  cooldown_sec: 0.7
-  idle_timeout_sec: 5.0
-  missing_frame_tolerance: 5
+  cooldown_sec: 0.75
+  idle_timeout_sec: 6.0
+  missing_frame_tolerance: 6

@@ -47,6 +47,7 @@ button:disabled {
 
 .status-bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 24px;
   margin-bottom: 12px;
   padding: 10px 14px;

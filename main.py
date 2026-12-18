@@ -22,6 +22,7 @@ def main():
     cfg = load_config(cfg_path)
     cam_cfg = cfg.get("camera", {})
     roi_cfg = cfg.get("roi", {})
+    temp_cfg = cfg.get("temporal", {})
     fsm_cfg = cfg.get("fsm", {})
 
     cam = CameraWorker(
@@ -30,23 +31,35 @@ def main():
         height=cam_cfg.get("height", 720),
     )
     roi = ROIManager(
-        rect=roi_cfg.get("rect", [320, 120, 960, 600]),
+        rect=roi_cfg.get("rect", [160, 60, 1120, 660]),
         polygon=roi_cfg.get("polygon", []),
         config_path=cfg_path,
     )
-    tracker = HandTracker(max_num_hands=2)
+    tracker = HandTracker(
+        max_num_hands=cam_cfg.get("max_num_hands", 2),
+        min_detection_confidence=cam_cfg.get("min_detection_confidence", 0.75),
+        min_tracking_confidence=cam_cfg.get("min_tracking_confidence", 0.65),
+    )
     extractor = FeatureExtractor()
-    analyzer = TemporalAnalyzer()
+    analyzer = TemporalAnalyzer(
+        hold_frames=temp_cfg.get("hold_frames", 4),
+        frame_step_swipe_factor=temp_cfg.get("frame_step_swipe_factor", 0.16),
+        frame_step_scroll_factor=temp_cfg.get("frame_step_scroll_factor", 0.14),
+        stillness_threshold=temp_cfg.get("stillness_threshold", 0.10),
+        recenter_tolerance=temp_cfg.get("recenter_tolerance", 0.35),
+        lost_frame_grace=temp_cfg.get("lost_frame_grace", 4),
+    )
     fsm = IntentFSM(
-        arming_hold_sec=fsm_cfg.get("arming_hold_sec", 0.5),
-        cooldown_sec=fsm_cfg.get("cooldown_sec", 0.7),
-        idle_timeout_sec=fsm_cfg.get("idle_timeout_sec", 5.0),
-        missing_frame_tolerance=fsm_cfg.get("missing_frame_tolerance", 5),
+        arming_hold_sec=fsm_cfg.get("arming_hold_sec", 0.50),
+        cooldown_sec=fsm_cfg.get("cooldown_sec", 0.75),
+        idle_timeout_sec=fsm_cfg.get("idle_timeout_sec", 6.0),
+        missing_frame_tolerance=fsm_cfg.get("missing_frame_tolerance", 6),
     )
     executor = OSExecutor()
     dashboard = OverlayDashboard()
     logger = SessionLogger(log_dir="logs", prefix="hci_run")
     print(f"紀錄檔已建立：{logger.filepath}")
+    print(f"目前設備設定檔：{executor.active_profile}")
 
     if not cam.start():
         logger.close()
@@ -90,28 +103,47 @@ def main():
             hand_in_roi = False
             static_gesture = "NONE"
             dynamic_event = None
+            scroll_amount = 0.0
             palm_delta = (0.0, 0.0)
+            palm_center = (0.0, 0.0)
+            is_steady = False
+            is_recentered = False
 
             if hands_data:
-                primary_hand = hands_data[0]
-                landmarks = primary_hand["landmarks"] if isinstance(primary_hand, dict) else primary_hand
-                feat = extractor.extract(landmarks)
-                nx, ny = feat["palm_center"]
                 ch, cw = cropped.shape[:2]
-                gx, gy = roi.to_global_point(nx, ny, cw, ch, offset)
-                hand_in_roi = roi.is_point_inside(gx, gy)
+                in_roi_candidates = []
+                for h_item in hands_data:
+                    lms = h_item["landmarks"] if isinstance(h_item, dict) else h_item
+                    feat = extractor.extract(lms)
+                    nx, ny = feat["palm_center"]
+                    gx, gy = roi.to_global_point(nx, ny, cw, ch, offset)
+                    if roi.is_point_inside(gx, gy):
+                        in_roi_candidates.append((feat, gx, gy))
 
-                if hand_in_roi:
+                if in_roi_candidates:
+                    in_roi_candidates.sort(key=lambda item: item[0]["palm_scale"], reverse=True)
+                    primary_feat, gx, gy = in_roi_candidates[0]
+                    secondary_feat = in_roi_candidates[1][0] if len(in_roi_candidates) >= 2 else None
+
+                    hand_in_roi = True
                     tracker.draw_landmarks(frame, results, offset=offset, crop_shape=cropped.shape)
                     cv2.circle(frame, (gx, gy), 7, (0, 0, 255), -1)
-                    temp_out = analyzer.update(feat, now=now)
+                    if len(in_roi_candidates) >= 2:
+                        _, gx2, gy2 = in_roi_candidates[1]
+                        cv2.circle(frame, (gx2, gy2), 7, (255, 100, 0), -1)
+
+                    temp_out = analyzer.update(primary_feat, now=now, secondary_feat=secondary_feat)
                     static_gesture = temp_out["static_gesture"]
                     dynamic_event = temp_out["dynamic_event"]
+                    scroll_amount = temp_out.get("scroll_amount", 0.0)
                     palm_delta = temp_out["palm_delta"]
+                    palm_center = temp_out.get("palm_center", primary_feat["palm_center"])
+                    is_steady = temp_out.get("is_steady", True)
+                    is_recentered = temp_out.get("is_recentered", True)
                 else:
-                    analyzer.reset()
+                    analyzer.notify_hand_lost()
             else:
-                analyzer.reset()
+                analyzer.notify_hand_lost()
 
             infer_end_ts = time.perf_counter()
 
@@ -120,17 +152,22 @@ def main():
                 static_gesture=static_gesture,
                 dynamic_event=dynamic_event,
                 palm_delta=palm_delta,
+                scroll_amount=scroll_amount,
+                is_steady=is_steady,
+                is_recentered=is_recentered,
                 now=infer_end_ts,
             )
 
-            banner = executor.execute_action(fsm_out["action"])
-            action_ts = time.perf_counter() if fsm_out["action"] else None
+            if fsm_out.get("set_anchor") and hand_in_roi:
+                analyzer.set_anchor(palm_center)
+
+            intent_name, banner = executor.execute_gesture_event(
+                fsm_out["gesture_event"],
+                scroll_amount=fsm_out.get("scroll_amount", 0.0),
+            )
+            action_ts = time.perf_counter() if fsm_out["gesture_event"] else None
             if banner:
                 dashboard.set_banner(banner, now=infer_end_ts)
-
-            if fsm_out["state"] == "ACTIVE" and fsm_out["scroll_dy"] != 0.0:
-                if executor.execute_scroll(fsm_out["scroll_dy"], now=infer_end_ts) and action_ts is None:
-                    action_ts = time.perf_counter()
 
             logger.log_frame(
                 capture_ts=capture_ts,
@@ -140,7 +177,7 @@ def main():
                 fsm_state=fsm_out["state"],
                 static_gesture=static_gesture,
                 dynamic_event=dynamic_event,
-                triggered_action=fsm_out["action"],
+                triggered_action=intent_name or fsm_out["gesture_event"],
                 action_ts=action_ts,
             )
 
@@ -150,14 +187,18 @@ def main():
                 roi_manager=roi,
                 fps=fps,
                 state=fsm_out["state"],
-                gesture=display_label,
+                gesture=f"{display_label} [{executor.active_profile}]",
                 arm_progress=fsm_out["arm_progress"],
                 now=infer_end_ts,
             )
 
             cv2.imshow(window_name, frame)
             key = cv2.waitKey(1) & 0xFF
-            if key == ord("p"):
+            if key == ord("m"):
+                msg = f"Profile: {executor.cycle_profile()}"
+                print(msg)
+                dashboard.set_banner(msg, now=time.perf_counter(), duration=1.5)
+            elif key == ord("p"):
                 new_mode = roi.toggle_polygon_mode()
                 msg = f"ROI Mode: {new_mode.upper()}"
                 print(msg)

@@ -15,8 +15,7 @@ let stream = null;
 let rafId = null;
 let isProcessing = false;
 
-// 狀態機參數
-let state = "IDLE"; // IDLE | ARMING | ACTIVE | COOLDOWN
+let state = "IDLE";
 let triggerCount = 0;
 let armStartTime = 0;
 let cooldownEndTime = 0;
@@ -28,7 +27,6 @@ const ARM_HOLD_MS = 600;
 const COOLDOWN_MS = 800;
 const IDLE_TIMEOUT_MS = 6000;
 
-// ROI 有效操作區域（對應 960x540 Canvas）
 const roi = { x: 200, y: 60, w: 560, h: 420 };
 const STATE_COLOR = {
   IDLE: "#9ca3af",
@@ -37,7 +35,6 @@ const STATE_COLOR = {
   COOLDOWN: "#38bdf8",
 };
 
-// 初始化 MediaPipe Hands（鎖定穩定版本並開啟雙手偵測 maxNumHands: 2）
 const hands = new Hands({
   locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}`,
 });
@@ -91,7 +88,6 @@ hands.onResults((results) => {
   }
   prevFrameTime = now;
 
-  // 1. 鏡像繪製影像
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.save();
   ctx.scale(-1, 1);
@@ -100,7 +96,6 @@ hands.onResults((results) => {
 
   const inRoiHands = [];
 
-  // 2. 走訪所有偵測到的手（最多 2 隻）
   if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
     for (let i = 0; i < results.multiHandLandmarks.length; i++) {
       const rawLms = results.multiHandLandmarks[i];
@@ -123,7 +118,6 @@ hands.onResults((results) => {
       ctx.fillStyle = inside ? "#22c55e" : "#ef4444";
       ctx.fill();
 
-      // 顯示左右手標籤（因畫面鏡像，依畫面左右位置輔助標註）
       const rawLabel =
         results.multiHandedness && results.multiHandedness[i]
           ? results.multiHandedness[i].label
@@ -144,7 +138,6 @@ hands.onResults((results) => {
     }
   }
 
-  // 3. 判斷單手／雙手手勢與狀態機
   let displayGesture = "NONE";
   let dynamicEvent = null;
 
@@ -153,7 +146,6 @@ hands.onResults((results) => {
     palmHistory = [];
     prevTwoHandsDist = null;
   } else {
-    // 若 ROI 內有兩隻手，優先計算雙手距離變化（張開放大 / 合攏縮小）
     if (inRoiHands.length === 2) {
       const dx = inRoiHands[0].palmX - inRoiHands[1].palmX;
       const dy = inRoiHands[0].palmY - inRoiHands[1].palmY;
@@ -172,7 +164,6 @@ hands.onResults((results) => {
       prevTwoHandsDist = null;
     }
 
-    // 主控手（取第一隻在 ROI 內的手）
     const primary = inRoiHands[0];
     displayGesture =
       inRoiHands.length === 2
@@ -183,7 +174,6 @@ hands.onResults((results) => {
       dynamicEvent = detectSwipe(primary.palmX, now);
     }
 
-    // 狀態轉移
     if (state === "IDLE") {
       if (inRoiHands.some((h) => h.gesture === "OPEN_PALM")) {
         state = "ARMING";
@@ -223,7 +213,6 @@ hands.onResults((results) => {
     }
   }
 
-  // 4. 更新介面與繪製 ROI 框線
   stateLabel.textContent = state;
   gestureLabel.textContent = dynamicEvent || displayGesture;
 

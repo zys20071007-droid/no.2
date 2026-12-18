@@ -18,12 +18,17 @@ class HandTracker:
     def __init__(
         self,
         max_num_hands: int = 2,
-        min_detection_confidence: float = 0.7,
-        min_tracking_confidence: float = 0.6,
+        min_detection_confidence: float = 0.55,
+        min_tracking_confidence: float = 0.35,
         model_path: str = "models/hand_landmarker.task",
     ):
         if not os.path.exists(model_path):
-            raise FileNotFoundError(f"找不到模型檔: {model_path}")
+            raise FileNotFoundError(
+                f"找不到模型檔：{model_path}\n"
+                "請先執行以下指令下載：\n"
+                'New-Item -ItemType Directory -Force -Path "models" | Out-Null; '
+                'Invoke-WebRequest -Uri "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" -OutFile "models\\hand_landmarker.task"'
+            )
 
         base_options = python.BaseOptions(model_asset_path=model_path)
         options = vision.HandLandmarkerOptions(
@@ -31,49 +36,47 @@ class HandTracker:
             running_mode=vision.RunningMode.IMAGE,
             num_hands=max_num_hands,
             min_hand_detection_confidence=min_detection_confidence,
-            min_hand_presence_confidence=min_tracking_confidence,
+            min_hand_presence_confidence=min_detection_confidence,
             min_tracking_confidence=min_tracking_confidence,
         )
         self.landmarker = vision.HandLandmarker.create_from_options(options)
 
-    def detect(self, bgr_frame):
-        """
-        回傳:
-          hands_data: [{"handedness": "Left"/"Right", "landmarks": [(x, y, z), ...]}, ...]
-          raw_results: HandLandmarker 原始結果
-        """
-        if bgr_frame is None or bgr_frame.size == 0:
+    def detect(self, bgr_crop):
+        if bgr_crop is None or bgr_crop.size == 0:
             return [], None
 
-        rgb = cv2.cvtColor(bgr_frame, cv2.COLOR_BGR2RGB)
+        rgb = cv2.cvtColor(bgr_crop, cv2.COLOR_BGR2RGB)
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
         results = self.landmarker.detect(mp_image)
-
         hands_data = []
-        if results.hand_landmarks:
+
+        if results and results.hand_landmarks:
             for idx, hand_lms in enumerate(results.hand_landmarks):
-                pts = [(lm.x, lm.y, lm.z) for lm in hand_lms]
-                label = "Unknown"
+                handedness = "Unknown"
                 if results.handedness and idx < len(results.handedness) and results.handedness[idx]:
-                    label = results.handedness[idx][0].category_name
+                    handedness = results.handedness[idx][0].category_name
+                pts = [(lm.x, lm.y, lm.z) for lm in hand_lms]
                 hands_data.append({
-                    "handedness": label,
+                    "handedness": handedness,
                     "landmarks": pts,
                 })
 
         return hands_data, results
 
-    def draw_landmarks(self, target_frame, results, offset=(0, 0), crop_shape=(0, 0)):
-        if not results or not results.hand_landmarks:
+    def draw_landmarks(self, frame, results, offset=(0, 0), crop_shape=None):
+        if not results or not results.hand_landmarks or crop_shape is None:
             return
         ox, oy = offset
         ch, cw = crop_shape[:2]
+
         for hand_lms in results.hand_landmarks:
             pts = [(int(ox + lm.x * cw), int(oy + lm.y * ch)) for lm in hand_lms]
             for start_idx, end_idx in HAND_CONNECTIONS:
-                cv2.line(target_frame, pts[start_idx], pts[end_idx], (255, 200, 0), 2)
+                cv2.line(frame, pts[start_idx], pts[end_idx], (200, 220, 255), 2)
             for gx, gy in pts:
-                cv2.circle(target_frame, (gx, gy), 3, (0, 255, 255), -1)
+                cv2.circle(frame, (gx, gy), 3, (0, 180, 255), -1)
 
     def close(self):
-        self.landmarker.close()
+        if hasattr(self, "landmarker") and self.landmarker:
+            self.landmarker.close()
+            self.landmarker = None
