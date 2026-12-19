@@ -76,8 +76,9 @@ class HandTracker:
         )
         return vision.HandLandmarker.create_from_options(options)
 
-    # Real hand_landmarker.task is a multi-MB zip bundle; anything tiny or
-    # not starting with the zip magic is a truncated download / error page.
+    # Real hand_landmarker.task (~7.8MB) is a task bundle whose zip local
+    # header PK\x03\x04 sits at offset 2 (00 00 prefix), NOT at byte 0 --
+    # checking startswith(b"PK") rejects every genuine download.
     MIN_MODEL_BYTES = 1_000_000
     DOWNLOAD_TIMEOUT_SEC = 30
 
@@ -87,7 +88,7 @@ class HandTracker:
             if os.path.getsize(model_path) < cls.MIN_MODEL_BYTES:
                 return False
             with open(model_path, "rb") as f:
-                return f.read(2) == b"PK"
+                return b"PK\x03\x04" in f.read(16)
         except OSError:
             return False
 
@@ -104,8 +105,10 @@ class HandTracker:
             os.makedirs(os.path.dirname(model_path) or ".", exist_ok=True)
             # urlopen timeout bounds connect + each read, so a stalled
             # network fails friendly instead of hanging forever.
+            req = urllib.request.Request(
+                cls.MODEL_URL, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(
-                    cls.MODEL_URL, timeout=cls.DOWNLOAD_TIMEOUT_SEC) as resp, \
+                    req, timeout=cls.DOWNLOAD_TIMEOUT_SEC) as resp, \
                     open(tmp_path, "wb") as out:
                 shutil.copyfileobj(resp, out, length=1024 * 256)
             if not cls._model_looks_valid(tmp_path):
