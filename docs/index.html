@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>視覺辨識與空間區域互動 — 網頁版雙手展示</title>
-  <link rel="stylesheet" href="./style.css?v=left-palm-right-ok-1" />
+  <link rel="stylesheet" href="./style.css?v=action-isolation-1" />
 </head>
 <body>
   <main class="container">
@@ -38,13 +38,13 @@
       <div id="zoomContent">
         <div class="card-row" id="cardRow">
           <article class="demo-card selected" data-title="卡片 1"><h3>卡片 1</h3><p>左右滑切換到我，捏合確認。</p><button type="button" class="card-btn">確認卡片 1</button></article>
-          <article class="demo-card" data-title="卡片 2"><h3>卡片 2</h3><p>左手張掌開關＋右手 OK 往右移切下一張到我。</p><button type="button" class="card-btn">確認卡片 2</button></article>
-          <article class="demo-card" data-title="卡片 3"><h3>卡片 3</h3><p>左手張掌開關＋右手 OK 往左移切上一張回來。</p><button type="button" class="card-btn">確認卡片 3</button></article>
+          <article class="demo-card" data-title="卡片 2"><h3>卡片 2</h3><p>切卡模式：左手 OK 開關＋右手張掌往右移切下一張到我（上下不捲動）。</p><button type="button" class="card-btn">確認卡片 2</button></article>
+          <article class="demo-card" data-title="卡片 3"><h3>卡片 3</h3><p>切卡模式：左手 OK 開關＋右手張掌往左移切上一張回來（上下不捲動）。</p><button type="button" class="card-btn">確認卡片 3</button></article>
           <article class="demo-card" data-title="卡片 4"><h3>卡片 4</h3><p>雙手比 OK 拉開放大、靠攏縮小。</p><button type="button" class="card-btn">確認卡片 4</button></article>
         </div>
         <div class="scroll-box" id="scrollBox" tabindex="0">
-          <h3>捲動區（左手張掌開關＋右手 OK 上下）</h3>
-          <p>左手保持張掌當開關，右手比 OK 上移向下捲、下移向上捲，移多少捲多少；右手不是 OK 就停住。</p>
+          <h3>捲動區（捲動模式：左手張掌開關＋右手 OK 上下）</h3>
+          <p>左手保持張掌當開關，右手比 OK 上移向下捲、下移向上捲，移多少捲多少；此模式左右移不會切卡（動作隔離），右手不是 OK 就停住。</p>
           <p>段落 1：手勢不只是顯示名稱，而是直接操作網頁元素。</p>
           <p>段落 2：捏合等於滑鼠點擊，滑動等於切換，食指等於滾輪。</p>
           <p>段落 3：雙手都比 OK 時，雙手距離就是縮放，內容即時放大縮小。</p>
@@ -63,20 +63,20 @@
     <section class="guide" aria-label="手勢功能說明">
       <h2>手勢怎麼控制這個網頁</h2>
       <div class="guide-grid">
-        <div class="guide-item"><span class="g-icon">✋</span><strong>左手張掌（開關）</strong><span>維持 0.25 秒開啟移動模式；左手握拳／放下＝停止</span></div>
-        <div class="guide-item"><span class="g-icon">👌↔️</span><strong>左手張掌＋右手比 OK 左右移</strong><span>累積位移滿 110px 切一張卡，不用甩；往右移切下一張、往左移切上一張</span></div>
-        <div class="guide-item"><span class="g-icon">👌↕️</span><strong>左手張掌＋右手比 OK 上下移</strong><span>連續捲動：上移向下捲、下移向上捲，移多少捲多少</span></div>
+        <div class="guide-item"><span class="g-icon">✋👌↕️</span><strong>捲動模式：左手張掌開關＋右手 OK 上下移</strong><span>左張掌維持 0.25 秒開啟；只連續捲動（上移向下捲、下移向上捲，移多少捲多少），左右移不切卡</span></div>
+        <div class="guide-item"><span class="g-icon">👌✋↔️</span><strong>切卡模式：左手 OK 開關＋右手張掌左右移</strong><span>左 OK 維持 0.25 秒開啟；只切卡，累積位移滿 110px 切一張，不用甩（往右切下一張、往左切上一張），上下移不捲動</span></div>
+        <div class="guide-item"><span class="g-icon">🚧</span><strong>動作隔離（兩模式互斥）</strong><span>捲動與切卡用不同手勢組合，不用同一右手同時判左右＋上下；左手改手勢就切換模式，舊模式立刻關閉。左手握拳／放下＝停止</span></div>
         <div class="guide-item"><span class="g-icon">🤏</span><strong>右手 PINCH 捏合</strong><span>確認目前選取的卡片（中／無名指伸直、拇指食指捏合）；OK 不會確認，兩者分開</span></div>
         <div class="guide-item"><span class="g-icon">👌👌</span><strong>雙手都比 OK＋拉開／靠攏</strong><span>縮放示範內容；此時不移動、不切卡，放開任一手停止</span></div>
-        <div class="guide-item"><span class="g-icon">✌️☝️</span><strong>右手其他動作</strong><span>食指、PEACE、張掌等不觸發移動指令（右手 OK 須左手張掌開關 ON 才移動），避免跟移動／確認／縮放搶</span></div>
+        <div class="guide-item"><span class="g-icon">✌️☝️</span><strong>右手其他動作</strong><span>食指、PEACE 等不觸發移動指令；右手 OK 只在捲動模式（左張掌）捲動，右手張掌只在切卡模式（左 OK）切卡，避免互搶</span></div>
       </div>
     </section>
 
-    <p id="logBanner" class="banner">啟動鏡頭後：左手張掌當開關＋右手比 OK 移動，左右移累積滿 110px 切卡（往右切下一張、往左切上一張，不用甩）、上下移連續捲動（上移向下捲、下移向上捲，移多少捲多少）；左手握拳或放下停止。右手捏合確認卡片（OK 不確認）；雙手都比 OK 拉開／靠攏縮放（優先縮放不移動）。</p>
+    <p id="logBanner" class="banner">啟動鏡頭後（動作隔離）：捲動模式＝左手張掌開關＋右手 OK 上下移連續捲動（上移向下捲、下移向上捲，左右不切卡）；切卡模式＝左手 OK 開關＋右手張掌左右移累積滿 110px 切卡（往右切下一張、往左切上一張，不用甩，上下不捲動）。兩模式互斥，左手握拳或放下停止。右手捏合確認卡片（OK 不確認）；雙手都比 OK 拉開／靠攏縮放（優先縮放不移動）。</p>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js" crossorigin="anonymous"></script>
-  <script src="./app.js?v=left-palm-right-ok-1"></script>
+  <script src="./app.js?v=action-isolation-1"></script>
 </body>
 </html>
