@@ -111,8 +111,13 @@ canvas {
 @media (max-width:900px){.stage.pip{width:min(200px,52vw);right:10px;bottom:10px}}
 
 /* PiP hard fix: fixed viewport corner, immune to layout/cache-order issues */
-.stage.pip{position:fixed!important;right:16px!important;bottom:16px!important;left:auto!important;top:auto!important;width:320px!important;max-width:calc(100vw - 32px)!important;height:180px!important;aspect-ratio:auto!important;z-index:9999!important;margin:0!important}
-@media (max-width:900px){.stage.pip{width:200px!important;height:112px!important;right:10px!important;bottom:10px!important}}
+.stage.pip{position:fixed!important;right:16px!important;bottom:16px!important;left:auto!important;top:auto!important;width:var(--pip-w,320px)!important;max-width:calc(100vw - 32px)!important;height:calc(var(--pip-w,320px)*9/16)!important;max-height:calc(100vh - 32px)!important;aspect-ratio:auto!important;z-index:9999!important;margin:0!important}
+@media (max-width:900px){.stage.pip{--pip-w-default:200px;width:var(--pip-w,200px)!important;height:calc(var(--pip-w,200px)*9/16)!important;right:10px!important;bottom:10px!important}}
 
 /* ROI adjustable on PiP canvas */
 .stage.pip canvas{cursor:crosshair;touch-action:none}
+
+/* Camera PiP resize handle (top-left corner, window anchored bottom-right) */
+.pip-resize{position:absolute;left:-2px;top:-2px;width:22px;height:22px;z-index:5;cursor:nwse-resize;touch-action:none;border-top:3px solid #38bdf8;border-left:3px solid #38bdf8;border-top-left-radius:12px;background:linear-gradient(135deg,rgba(56,189,248,.45) 0 45%,transparent 46%)}
+.pip-resize:hover{background:linear-gradient(135deg,rgba(56,189,248,.75) 0 45%,transparent 46%)}
+body.pip-resizing{cursor:nwse-resize;user-select:none}

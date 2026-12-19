@@ -232,6 +232,69 @@ window.addEventListener("keydown",(e)=>{
   else if(e.key==="Enter" && roiMode==="polygon") confirmPolygon();
 });
 drawRoiOnly();
+
+// 攝影機小視窗大小：拖曳左上角縮放（右下錨定、維持 16:9），存 localStorage
+// ROI 為正規化座標且 canvas 內部解析度固定 960x540，視窗大小改變 ROI 不跑位
+const pipEl = document.querySelector(".stage.pip");
+const pipResizeEl = document.getElementById("pipResize");
+const PIP_MIN_W = 160, PIP_MAX_W = 720;
+function clampPipWidth(w){
+  const maxW = Math.min(PIP_MAX_W, window.innerWidth - 32, (window.innerHeight - 32) * 16 / 9);
+  return Math.round(Math.max(PIP_MIN_W, Math.min(Math.max(PIP_MIN_W, maxW), w)));
+}
+function applyPipWidth(w, save){
+  if(!pipEl) return;
+  const width = clampPipWidth(w);
+  pipEl.style.setProperty("--pip-w", width + "px");
+  if(save){ try{ localStorage.setItem("no2-demo-camera-size", String(width)); }catch(e){} }
+  drawRoiOnly();
+  return width;
+}
+try{
+  const savedPipW = parseFloat(localStorage.getItem("no2-demo-camera-size"));
+  if(savedPipW > 0) applyPipWidth(savedPipW, false);
+}catch(e){}
+if(pipResizeEl && pipEl){
+  let pipResizeDrag = null; // {startX,startY,startW}
+  pipResizeEl.addEventListener("pointerdown",(e)=>{
+    if(e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation(); // 不觸發 ROI 拖曳
+    pipResizeDrag = { startX:e.clientX, startY:e.clientY, startW:pipEl.getBoundingClientRect().width };
+    pipResizeEl.setPointerCapture && e.pointerId !== undefined && pipResizeEl.setPointerCapture(e.pointerId);
+    document.body.classList.add("pip-resizing");
+  });
+  pipResizeEl.addEventListener("pointermove",(e)=>{
+    if(!pipResizeDrag) return;
+    e.preventDefault(); e.stopPropagation();
+    // 左上角往左/上拖 = 放大，往右/下拖 = 縮小；取水平與垂直換算較大者維持跟手
+    const dwFromX = pipResizeDrag.startX - e.clientX;
+    const dwFromY = (pipResizeDrag.startY - e.clientY) * 16 / 9;
+    const dw = Math.abs(dwFromX) >= Math.abs(dwFromY) ? dwFromX : dwFromY;
+    applyPipWidth(pipResizeDrag.startW + dw, false);
+  });
+  const endPipResize = (e)=>{
+    if(!pipResizeDrag) return;
+    pipResizeDrag = null;
+    document.body.classList.remove("pip-resizing");
+    const w = applyPipWidth(pipEl.getBoundingClientRect().width, true);
+    logBanner.textContent = `攝影機視窗大小已調整為 ${w}x${Math.round(w*9/16)} 並存檔（localStorage），ROI 位置不變。`;
+  };
+  pipResizeEl.addEventListener("pointerup", endPipResize);
+  pipResizeEl.addEventListener("pointercancel", endPipResize);
+  pipResizeEl.addEventListener("dblclick",(e)=>{
+    e.preventDefault(); e.stopPropagation();
+    try{ localStorage.removeItem("no2-demo-camera-size"); }catch(err){}
+    pipEl.style.removeProperty("--pip-w");
+    drawRoiOnly();
+    logBanner.textContent = "攝影機視窗大小已重設為預設，ROI 位置不變。";
+  });
+  pipResizeEl.addEventListener("contextmenu",(e)=>{ e.preventDefault(); e.stopPropagation(); });
+}
+window.addEventListener("resize",()=>{
+  // 視窗變小導致 PiP 超出畫面時夾回範圍（不覆寫使用者存的大小偏好以外的邏輯）
+  if(pipEl && pipEl.style.getPropertyValue("--pip-w"))
+    applyPipWidth(parseFloat(pipEl.style.getPropertyValue("--pip-w")), false);
+});
 let hands = null;
 try {
   if (typeof Hands === "undefined") throw new Error("MediaPipe Hands 未載入（CDN 連線失敗），請重新整理頁面。");
