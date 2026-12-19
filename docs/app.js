@@ -10,6 +10,9 @@ const gestureLabel = document.getElementById("gestureLabel");
 const countLabel = document.getElementById("countLabel");
 const fpsLabel = document.getElementById("fpsLabel");
 const logBanner = document.getElementById("logBanner");
+const commandLabel = document.getElementById("commandLabel");
+const zoomLabel = document.getElementById("zoomLabel");
+const scrollLabel = document.getElementById("scrollLabel");
 
 let stream = null;
 let rafId = null;
@@ -22,6 +25,10 @@ let cooldownEndTime = 0;
 let lastActiveTime = 0;
 let palmHistory = [];
 let prevTwoHandsDist = null;
+let zoomScale = 1.0;
+let scrollOffset = 0;
+let pointHistory = [];
+let pinchWasActive = false;
 
 const ARM_HOLD_MS = 600;
 const COOLDOWN_MS = 800;
@@ -52,6 +59,10 @@ function classifyStaticGesture(lms) {
   const pinkyUp = lms[20].y < lms[18].y;
   const upCount = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
 
+  const palmScale = Math.hypot(lms[9].x - lms[0].x, lms[9].y - lms[0].y) || 0.001;
+  const pinchDist = Math.hypot(lms[4].x - lms[8].x, lms[4].y - lms[8].y) / palmScale;
+  if (pinchDist < 0.35 && middleUp && ringUp) return "PINCH";
+  if (indexUp && !middleUp && !ringUp && !pinkyUp) return "POINT";
   if (upCount >= 4) return "OPEN_PALM";
   if (upCount === 0) return "FIST";
   if (indexUp && middleUp && !ringUp && !pinkyUp) return "PEACE";
@@ -72,6 +83,16 @@ function detectSwipe(palmX, now) {
     palmHistory = [];
     return "SWIPE_LEFT";
   }
+  return null;
+}
+
+function detectPointScroll(indexY, now) {
+  pointHistory.push({ y: indexY, t: now });
+  pointHistory = pointHistory.filter((item) => now - item.t <= 350);
+  if (pointHistory.length < 4) return null;
+  const dy = indexY - pointHistory[0].y;
+  if (dy > 90) { pointHistory = []; return "POINT_SCROLL_DOWN"; }
+  if (dy < -90) { pointHistory = []; return "POINT_SCROLL_UP"; }
   return null;
 }
 
@@ -133,6 +154,7 @@ hands.onResults((results) => {
           palmX,
           palmY,
           gesture: classifyStaticGesture(lms),
+          indexY: lms[8].y * canvas.height,
         });
       }
     }
@@ -154,9 +176,11 @@ hands.onResults((results) => {
       if (state === "ACTIVE" && prevTwoHandsDist !== null) {
         const diff = dist - prevTwoHandsDist;
         if (diff > 35) {
-          dynamicEvent = "ZOOM_IN (雙手張開)";
+          dynamicEvent = "TWO_HAND_SPREAD";
+          zoomScale = Math.min(3, zoomScale * 1.15);
         } else if (diff < -35) {
-          dynamicEvent = "ZOOM_OUT (雙手合攏)";
+          dynamicEvent = "TWO_HAND_CLOSE";
+          zoomScale = Math.max(0.5, zoomScale / 1.15);
         }
       }
       prevTwoHandsDist = dist;
@@ -171,8 +195,14 @@ hands.onResults((results) => {
         : `${primary.side}: ${primary.gesture}`;
 
     if (state === "ACTIVE" && !dynamicEvent && inRoiHands.length === 1) {
-      dynamicEvent = detectSwipe(primary.palmX, now);
+      if (primary.gesture === "PINCH" && !pinchWasActive) dynamicEvent = "PINCH";
+      else if (primary.gesture === "POINT") dynamicEvent = detectPointScroll(primary.indexY, now);
+      else dynamicEvent = detectSwipe(primary.palmX, now);
+      if (dynamicEvent === "POINT_SCROLL_DOWN") scrollOffset += 120;
+      if (dynamicEvent === "POINT_SCROLL_UP") scrollOffset -= 120;
+      if (dynamicEvent && dynamicEvent.startsWith("SWIPE")) scrollOffset += dynamicEvent.endsWith("RIGHT") ? 80 : -80;
     }
+    pinchWasActive = inRoiHands.some((h) => h.gesture === "PINCH");
 
     if (state === "IDLE") {
       if (inRoiHands.some((h) => h.gesture === "OPEN_PALM")) {
@@ -187,7 +217,7 @@ hands.onResults((results) => {
         state = "ACTIVE";
         lastActiveTime = now;
         palmHistory = [];
-        logBanner.textContent = "已進入操作模式 (ACTIVE)！支援單手揮動／比耶、雙手張合縮放，握拳退出。";
+        logBanner.textContent = "已進入操作模式 (ACTIVE)！支援捏合 PINCH、滑動 SWIPE、食指捲動 POINT_SCROLL、雙手張合縮放，握拳退出。";
       }
     } else if (state === "ACTIVE") {
       if (inRoiHands.some((h) => h.gesture === "FIST")) {
@@ -216,6 +246,17 @@ hands.onResults((results) => {
   stateLabel.textContent = state;
   gestureLabel.textContent = dynamicEvent || displayGesture;
 
+  if (commandLabel) commandLabel.textContent = dynamicEvent || "—";
+  if (zoomLabel) zoomLabel.textContent = zoomScale.toFixed(2) + "x";
+  if (scrollLabel) scrollLabel.textContent = String(scrollOffset);
+  // 縮放示意框與捲動條
+  const zw = 120 * zoomScale, zh = 68 * zoomScale;
+  ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 2;
+  ctx.strokeRect(canvas.width - zw - 16, 16, zw, zh);
+  ctx.fillStyle = "#f59e0b"; ctx.font = "13px sans-serif";
+  ctx.fillText("ZOOM " + zoomScale.toFixed(2) + "x", canvas.width - zw - 12, 32);
+  const barY = 90 + ((scrollOffset % 360) + 360) % 360;
+  ctx.fillStyle = "#38bdf8"; ctx.fillRect(canvas.width - 14, barY, 6, 60);
   ctx.strokeStyle = STATE_COLOR[state] || "#9ca3af";
   ctx.lineWidth = state === "ACTIVE" ? 4 : 2.5;
   ctx.strokeRect(roi.x, roi.y, roi.w, roi.h);
@@ -278,6 +319,7 @@ btnReset.addEventListener("click", () => {
   triggerCount = 0;
   palmHistory = [];
   prevTwoHandsDist = null;
+  zoomScale = 1.0; scrollOffset = 0; pointHistory = []; pinchWasActive = false;
   stateLabel.textContent = "IDLE";
   gestureLabel.textContent = "NONE";
   countLabel.textContent = "0";
