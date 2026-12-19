@@ -67,8 +67,8 @@ function applyWebCommand(cmd) {
     if (btn) btn.click();
     const cl = document.getElementById("confirmLabel");
     if (cl) cl.textContent = String(confirmCount);
-  } else if (cmd === "SWIPE_RIGHT") selectCard(focusIndex + 1);
-  else if (cmd === "SWIPE_LEFT") selectCard(focusIndex - 1);
+  } else if (cmd === "SWIPE_RIGHT") selectCard(focusIndex - 1); // 左右對調：往右移切上一張
+  else if (cmd === "SWIPE_LEFT") selectCard(focusIndex + 1); // 往左移切下一張
   else if (cmd === "POINT_SCROLL_DOWN" || cmd === "POINT_SCROLL_UP") {
     const box = document.getElementById("scrollBox");
     const dy = cmd.endsWith("DOWN") ? 160 : -160;
@@ -325,7 +325,7 @@ hands.onResults((results) => {
       } else if (now - armStartTime >= ARM_HOLD_MS) {
         state = "ACTIVE";
         lastActiveTime = now;
-            logBanner.textContent = "已進入操作模式！左手張掌當開關、右手比 OK 上下連續捲動、左右累積切卡（右手非 OK 不移動）；右手捏合確認（OK 不確認），雙手都比 OK 拉開/靠攏縮放，左手握拳/放下停止。";
+            logBanner.textContent = "已進入操作模式！左手張掌當開關、右手比 OK 上下連續捲動、左右累積切卡（往右切上一張、往左切下一張，右手非 OK 不移動）；右手捏合確認（OK 不確認），雙手都比 OK 拉開/靠攏縮放，左手握拳/放下停止。";
       }
     } else if (state === "ACTIVE") {
       if (!modifierOn && inRoiHands.some((h) => h.gesture === "FIST")) {
