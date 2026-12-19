@@ -36,11 +36,11 @@
       <h2>手勢怎麼控制這個網頁</h2>
       <div class="guide-grid">
         <div class="guide-item"><span class="g-icon">🤏</span><strong>PINCH 捏合</strong><span>點擊／確認目前選取的卡片按鈕</span></div>
-        <div class="guide-item"><span class="g-icon">👋</span><strong>SWIPE 左右滑</strong><span>切換上一張／下一張卡片</span></div>
-        <div class="guide-item"><span class="g-icon">☝️</span><strong>POINT_SCROLL 食指上下</strong><span>捲動下方示範內容區</span></div>
-        <div class="guide-item"><span class="g-icon">👐</span><strong>雙手張開／合攏</strong><span>放大／縮小示範內容</span></div>
+        <div class="guide-item"><span class="g-icon">✋🤚</span><strong>左手張掌（開關）＋右手左右移</strong><span>累積位移切換卡片，不用甩</span></div>
+        <div class="guide-item"><span class="g-icon">✋↕️</span><strong>左手張掌＋右手上下移</strong><span>連續捲動：右手上移向下捲、下移向上捲，移多少捲多少</span></div>
+        <div class="guide-item"><span class="g-icon">👐</span><strong>雙手張開／合攏（左手非張掌時）</strong><span>放大／縮小示範內容</span></div>
         <div class="guide-item"><span class="g-icon">✋</span><strong>OPEN_PALM 張掌 0.6 秒</strong><span>啟動操作模式</span></div>
-        <div class="guide-item"><span class="g-icon">✊</span><strong>FIST 握拳</strong><span>退出操作模式</span></div>
+        <div class="guide-item"><span class="g-icon">✊</span><strong>左手握拳／放下</strong><span>停止雙手控制</span></div>
       </div>
     </section>
 
@@ -55,8 +55,8 @@
           <article class="demo-card" data-title="卡片 4"><h3>卡片 4</h3><p>雙手張開放大、合攏縮小。</p><button type="button" class="card-btn">確認卡片 4</button></article>
         </div>
         <div class="scroll-box" id="scrollBox" tabindex="0">
-          <h3>捲動區（食指上下）</h3>
-          <p>POINT_SCROLL_DOWN 向下捲、POINT_SCROLL_UP 向上捲。</p>
+          <h3>捲動區（左手張掌＋右手上下）</h3>
+          <p>左手保持張掌，右手上移向下捲、下移向上捲，連續映射。</p>
           <p>段落 1：手勢不只是顯示名稱，而是直接操作網頁元素。</p>
           <p>段落 2：捏合等於滑鼠點擊，滑動等於切換，食指等於滾輪。</p>
           <p>段落 3：雙手距離等於縮放手勢，內容即時放大縮小。</p>
@@ -66,7 +66,7 @@
       </div>
     </section>
 
-    <p id="logBanner" class="banner">點擊「啟動鏡頭與雙手辨識」，將張開手掌放入框內維持 0.6 秒啟動；之後捏合 PINCH、左右滑動 SWIPE、食指上下 POINT_SCROLL、雙手張合 TWO_HAND_SPREAD/CLOSE 縮放。</p>
+    <p id="logBanner" class="banner">啟動鏡頭後：左手張掌維持啟動並當開關，右手上下連續捲動、左右累積切卡；左手握拳或放下停止。單手捏合確認卡片。</p>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
