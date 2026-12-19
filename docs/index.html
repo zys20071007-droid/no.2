@@ -32,6 +32,40 @@
       <canvas id="overlay" width="960" height="540"></canvas>
     </div>
 
+    <section class="guide" aria-label="手勢功能說明">
+      <h2>手勢怎麼控制這個網頁</h2>
+      <div class="guide-grid">
+        <div class="guide-item"><span class="g-icon">🤏</span><strong>PINCH 捏合</strong><span>點擊／確認目前選取的卡片按鈕</span></div>
+        <div class="guide-item"><span class="g-icon">👋</span><strong>SWIPE 左右滑</strong><span>切換上一張／下一張卡片</span></div>
+        <div class="guide-item"><span class="g-icon">☝️</span><strong>POINT_SCROLL 食指上下</strong><span>捲動下方示範內容區</span></div>
+        <div class="guide-item"><span class="g-icon">👐</span><strong>雙手張開／合攏</strong><span>放大／縮小示範內容</span></div>
+        <div class="guide-item"><span class="g-icon">✋</span><strong>OPEN_PALM 張掌 0.6 秒</strong><span>啟動操作模式</span></div>
+        <div class="guide-item"><span class="g-icon">✊</span><strong>FIST 握拳</strong><span>退出操作模式</span></div>
+      </div>
+    </section>
+
+    <section class="demo-area" aria-label="手勢操作示範區">
+      <h2>示範內容區（手勢真的控制這裡）</h2>
+      <p>目前選取：<strong id="focusLabel">卡片 1</strong>　確認次數：<strong id="confirmLabel">0</strong></p>
+      <div id="zoomContent">
+        <div class="card-row" id="cardRow">
+          <article class="demo-card selected" data-title="卡片 1"><h3>卡片 1</h3><p>左右滑切換到我，捏合確認。</p><button type="button" class="card-btn">確認卡片 1</button></article>
+          <article class="demo-card" data-title="卡片 2"><h3>卡片 2</h3><p>SWIPE_RIGHT 往右滑切過來。</p><button type="button" class="card-btn">確認卡片 2</button></article>
+          <article class="demo-card" data-title="卡片 3"><h3>卡片 3</h3><p>SWIPE_LEFT 往左滑切回去。</p><button type="button" class="card-btn">確認卡片 3</button></article>
+          <article class="demo-card" data-title="卡片 4"><h3>卡片 4</h3><p>雙手張開放大、合攏縮小。</p><button type="button" class="card-btn">確認卡片 4</button></article>
+        </div>
+        <div class="scroll-box" id="scrollBox" tabindex="0">
+          <h3>捲動區（食指上下）</h3>
+          <p>POINT_SCROLL_DOWN 向下捲、POINT_SCROLL_UP 向上捲。</p>
+          <p>段落 1：手勢不只是顯示名稱，而是直接操作網頁元素。</p>
+          <p>段落 2：捏合等於滑鼠點擊，滑動等於切換，食指等於滾輪。</p>
+          <p>段落 3：雙手距離等於縮放手勢，內容即時放大縮小。</p>
+          <p>段落 4：沒有鏡頭時也可以用滑鼠點卡片與按鈕操作。</p>
+          <p>段落 5：捲到底了，再食指向上捲回去。</p>
+        </div>
+      </div>
+    </section>
+
     <p id="logBanner" class="banner">點擊「啟動鏡頭與雙手辨識」，將張開手掌放入框內維持 0.6 秒啟動；之後捏合 PINCH、左右滑動 SWIPE、食指上下 POINT_SCROLL、雙手張合 TWO_HAND_SPREAD/CLOSE 縮放。</p>
   </main>
 
