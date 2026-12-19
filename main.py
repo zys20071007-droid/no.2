@@ -61,7 +61,7 @@ def build_components(cfg_path=SETTINGS_PATH) -> Components:
             height=cam_cfg.get("height", 720),
         ),
         roi=ROIManager(
-            rect=roi_cfg.get("rect", [160, 60, 1120, 660]),
+            rect=roi_cfg.get("rect", [320, 120, 960, 600]),
             polygon=roi_cfg.get("polygon", []),
             rect_norm=roi_cfg.get("rect_norm"),
             polygon_norm=roi_cfg.get("polygon_norm"),
@@ -195,6 +195,12 @@ def handle_key(comp, key) -> bool:
         msg = f"Profile: {comp.executor.cycle_profile()}"
     elif key == ord("p"):
         msg = f"ROI Mode: {comp.roi.toggle_polygon_mode().upper()}"
+    elif key in (13, 10):  # Enter confirms polygon draft (>=3 points)
+        status = comp.roi.confirm_polygon()
+        if status:
+            msg = "ROI (polygon_updated) Saved" if comp.roi.save_to_config() else "ROI (polygon_updated)"
+        else:
+            msg = "Polygon needs >=3 points"
     elif key == ord("c"):
         comp.roi.clear_reset_roi(reset_rect=True)
         msg = "ROI Cleared & Reset" if comp.roi.save_to_config() else "ROI Cleared"
@@ -209,7 +215,7 @@ def handle_key(comp, key) -> bool:
 
 def _on_mouse(comp, event, x, y, flags, param):
     status = comp.roi.handle_mouse_event(event, x, y, frame_shape=comp.latest_shape)
-    if status in ("rect_updated", "polygon_updated", "polygon_cleared"):
+    if status in ("rect_updated", "polygon_updated", "polygon_cleared", "roi_reset"):
         msg = f"ROI ({status}) Saved" if comp.roi.save_to_config() else f"ROI ({status})"
         print(msg)
         comp.dashboard.set_banner(msg, now=time.perf_counter(), duration=1.5)

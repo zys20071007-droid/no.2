@@ -6,7 +6,8 @@ from core.paths import PROJECT_ROOT, resolve_path
 
 
 class ROIManager:
-    DEFAULT_RECT=[160,60,1120,660]
+    DEFAULT_RECT=[320,120,960,600]
+    MIN_SIZE=40
     def __init__(self, rect=None, polygon=None, config_path=None, rect_norm=None, polygon_norm=None, reference_size=(1280,720)):
         self.reference_size=tuple(reference_size or (1280,720))
         rw,rh=self.reference_size
@@ -20,6 +21,9 @@ class ROIManager:
         self._drag_start=None
         self._drag_current=None
         self._draft_polygon=[]
+    def _clamp_point(self,x,y):
+        h,w=self._frame_shape[:2]
+        return max(0,min(w-1,int(x))),max(0,min(h-1,int(y)))
     @property
     def rect(self):
         h,w=self._frame_shape[:2]; return [int(self.rect_norm[0]*w),int(self.rect_norm[1]*h),int(self.rect_norm[2]*w),int(self.rect_norm[3]*h)]
@@ -33,20 +37,15 @@ class ROIManager:
     def polygon(self,value):
         h,w=self._frame_shape[:2]; self.polygon_norm=[[pt[0]/w,pt[1]/h] for pt in (value or [])]
 
-        self.polygon_mode = bool(self.polygon)
-        self._dragging = False
-        self._drag_start = None
-        self._drag_current = None
-        self._draft_polygon = []
 
     def _clamp_rect(self, frame_shape):
         self._frame_shape=frame_shape
         h, w = frame_shape[:2]
         x1, y1, x2, y2 = self.rect
-        x1 = max(0, min(w - 10, int(x1)))
-        y1 = max(0, min(h - 10, int(y1)))
-        x2 = max(x1 + 10, min(w, int(x2)))
-        y2 = max(y1 + 10, min(h, int(y2)))
+        x1 = max(0, min(max(0,w - self.MIN_SIZE), int(x1)))
+        y1 = max(0, min(max(0,h - self.MIN_SIZE), int(y1)))
+        x2 = max(x1 + min(self.MIN_SIZE,w), min(w, int(x2)))
+        y2 = max(y1 + min(self.MIN_SIZE,h), min(h, int(y2)))
         return x1, y1, x2, y2
 
     def get_active_bbox(self, frame_shape):
@@ -59,7 +58,7 @@ class ROIManager:
             y1 = max(0, y)
             x2 = min(w, x + bw)
             y2 = min(h, y + bh)
-            if x2 > x1 + 10 and y2 > y1 + 10:
+            if x2 >= x1 + min(self.MIN_SIZE,w) and y2 >= y1 + min(self.MIN_SIZE,h):
                 return x1, y1, x2, y2
         return self._clamp_rect(frame_shape)
 
@@ -79,7 +78,7 @@ class ROIManager:
         if self.polygon_mode and self.polygon and len(self.polygon) >= 3:
             pts = np.array(self.polygon, dtype=np.int32)
             return cv2.pointPolygonTest(pts, (float(gx), float(gy)), False) >= 0
-        x1, y1, x2, y2 = self.rect
+        x1, y1, x2, y2 = self._clamp_rect(self._frame_shape)
         return (x1 <= gx <= x2) and (y1 <= gy <= y2)
 
     def toggle_polygon_mode(self) -> str:
@@ -88,14 +87,33 @@ class ROIManager:
         return "polygon" if self.polygon_mode else "rect"
 
     def clear_reset_roi(self, reset_rect: bool = True):
-        self.polygon = []
+        self.polygon_norm = []
         self._draft_polygon = []
+        self._dragging = False
+        self._drag_start = None
+        self._drag_current = None
         self.polygon_mode = False
         if reset_rect:
-            self.rect = list(self.DEFAULT_RECT)
+            rw, rh = self.reference_size
+            d = self.DEFAULT_RECT
+            self.rect_norm = [d[0]/rw, d[1]/rh, d[2]/rw, d[3]/rh]
+
+    def confirm_polygon(self):
+        if len(self._draft_polygon) >= 3:
+            self.polygon = [list(self._clamp_point(px, py)) for px, py in self._draft_polygon]
+            self._draft_polygon = []
+            self.polygon_mode = True
+            return "polygon_updated"
+        return None
 
     def handle_mouse_event(self, event, x: int, y: int, frame_shape=None):
         if frame_shape is not None: self._frame_shape=frame_shape
+        x, y = self._clamp_point(x, y)
+        if event == cv2.EVENT_RBUTTONDOWN:
+            self.clear_reset_roi(reset_rect=True)
+            return "roi_reset"
+        if self.polygon_mode and event == cv2.EVENT_LBUTTONDBLCLK:
+            return self.confirm_polygon()
         if not self.polygon_mode:
             if event == cv2.EVENT_LBUTTONDOWN:
                 self._dragging = True
@@ -107,9 +125,9 @@ class ROIManager:
                 self._dragging = False
                 x1, y1 = self._drag_start
                 x2, y2 = x, y
-                if abs(x2 - x1) >= 40 and abs(y2 - y1) >= 40:
+                if abs(x2 - x1) >= self.MIN_SIZE and abs(y2 - y1) >= self.MIN_SIZE:
                     self.rect = [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
-                    self.polygon = []
+                    self.polygon_norm = []
                     self._drag_start = None
                     self._drag_current = None
                     return "rect_updated"
@@ -118,10 +136,6 @@ class ROIManager:
         else:
             if event == cv2.EVENT_LBUTTONDOWN:
                 self._draft_polygon.append([int(x), int(y)])
-            elif event == cv2.EVENT_RBUTTONDOWN and len(self._draft_polygon) >= 3:
-                self.polygon = list(self._draft_polygon)
-                self._draft_polygon = []
-                return "polygon_updated"
         return None
 
     def save_to_config(self) -> bool:
@@ -132,8 +146,9 @@ class ROIManager:
                 data = yaml.safe_load(f) or {}
             if not isinstance(data, dict): return False
             if not isinstance(data.get("roi"), dict): data["roi"]={}
-            data["roi"]["rect"]=[int(v) for v in self.rect]
-            data["roi"]["polygon"]=[[int(px),int(py)] for px,py in self.polygon]
+            rw,rh=self.reference_size
+            data["roi"]["rect"]=[int(round(self.rect_norm[0]*rw)),int(round(self.rect_norm[1]*rh)),int(round(self.rect_norm[2]*rw)),int(round(self.rect_norm[3]*rh))]
+            data["roi"]["polygon"]=[[int(round(px*rw)),int(round(py*rh))] for px,py in self.polygon_norm]
             data["roi"]["rect_norm"]=[round(float(v),5) for v in self.rect_norm]
             data["roi"]["polygon_norm"]=[[round(float(x),5),round(float(y),5)] for x,y in self.polygon_norm]
             data["roi"]["reference_size"]=list(self.reference_size)
@@ -155,9 +170,14 @@ class ROIManager:
 
         if self._dragging and self._drag_start and self._drag_current:
             cv2.rectangle(frame, self._drag_start, self._drag_current, (255, 255, 0), 1)
+            dw=abs(self._drag_current[0]-self._drag_start[0]); dh=abs(self._drag_current[1]-self._drag_start[1])
+            cv2.putText(frame, f"{dw}x{dh} (min {self.MIN_SIZE})", (self._drag_current[0]+8, max(16,self._drag_current[1]-8)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255,255,0), 1)
 
         if self._draft_polygon:
             for idx, pt in enumerate(self._draft_polygon):
                 cv2.circle(frame, tuple(pt), 4, (0, 255, 255), -1)
                 if idx > 0:
                     cv2.line(frame, tuple(self._draft_polygon[idx - 1]), tuple(pt), (0, 255, 255), 1)
+            if len(self._draft_polygon) >= 3:
+                cv2.line(frame, tuple(self._draft_polygon[-1]), tuple(self._draft_polygon[0]), (0, 255, 255), 1)
+            cv2.putText(frame, f"Polygon points: {len(self._draft_polygon)} (>=3, Enter/double-click confirm, right-click reset)", (16, frame.shape[0]-44), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0,255,255), 1)
