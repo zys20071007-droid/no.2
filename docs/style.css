@@ -113,3 +113,6 @@ canvas {
 /* PiP hard fix: fixed viewport corner, immune to layout/cache-order issues */
 .stage.pip{position:fixed!important;right:16px!important;bottom:16px!important;left:auto!important;top:auto!important;width:320px!important;max-width:calc(100vw - 32px)!important;height:180px!important;aspect-ratio:auto!important;z-index:9999!important;margin:0!important}
 @media (max-width:900px){.stage.pip{width:200px!important;height:112px!important;right:10px!important;bottom:10px!important}}
+
+/* ROI adjustable on PiP canvas */
+.stage.pip canvas{cursor:crosshair;touch-action:none}
