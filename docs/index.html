@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>視覺辨識與空間區域互動 — 網頁版雙手展示</title>
-  <link rel="stylesheet" href="./style.css?v=swap-swipe-1" />
+  <link rel="stylesheet" href="./style.css?v=swap-hands-swipe-1" />
 </head>
 <body>
   <main class="container">
@@ -38,8 +38,8 @@
       <div id="zoomContent">
         <div class="card-row" id="cardRow">
           <article class="demo-card selected" data-title="卡片 1"><h3>卡片 1</h3><p>左右滑切換到我，捏合確認。</p><button type="button" class="card-btn">確認卡片 1</button></article>
-          <article class="demo-card" data-title="卡片 2"><h3>卡片 2</h3><p>右手 OK 往左移切下一張到我。</p><button type="button" class="card-btn">確認卡片 2</button></article>
-          <article class="demo-card" data-title="卡片 3"><h3>卡片 3</h3><p>右手 OK 往右移切上一張回來。</p><button type="button" class="card-btn">確認卡片 3</button></article>
+          <article class="demo-card" data-title="卡片 2"><h3>卡片 2</h3><p>左手 OK＋右手張掌往左移切下一張到我。</p><button type="button" class="card-btn">確認卡片 2</button></article>
+          <article class="demo-card" data-title="卡片 3"><h3>卡片 3</h3><p>左手 OK＋右手張掌往右移切上一張回來。</p><button type="button" class="card-btn">確認卡片 3</button></article>
           <article class="demo-card" data-title="卡片 4"><h3>卡片 4</h3><p>雙手比 OK 拉開放大、靠攏縮小。</p><button type="button" class="card-btn">確認卡片 4</button></article>
         </div>
         <div class="scroll-box" id="scrollBox" tabindex="0">
@@ -63,8 +63,8 @@
     <section class="guide" aria-label="手勢功能說明">
       <h2>手勢怎麼控制這個網頁</h2>
       <div class="guide-grid">
-        <div class="guide-item"><span class="g-icon">✋</span><strong>左手張掌（開關）</strong><span>維持 0.25 秒開啟雙手控制；左手握拳／放下＝停止。左手不做其他指令</span></div>
-        <div class="guide-item"><span class="g-icon">👌↔️</span><strong>左手張掌＋右手比 OK 左右移</strong><span>累積位移滿 110px 切一張卡，不用甩；往右移切上一張、往左移切下一張</span></div>
+        <div class="guide-item"><span class="g-icon">✋</span><strong>左手張掌（捲動開關）</strong><span>維持 0.25 秒開啟捲動模式；左手握拳／放下＝停止</span></div>
+        <div class="guide-item"><span class="g-icon">👌↔️</span><strong>左手 OK＋右手張掌左右移</strong><span>累積位移滿 110px 切一張卡，不用甩；往右移切上一張、往左移切下一張</span></div>
         <div class="guide-item"><span class="g-icon">👌↕️</span><strong>左手張掌＋右手比 OK 上下移</strong><span>連續捲動：上移向下捲、下移向上捲，移多少捲多少</span></div>
         <div class="guide-item"><span class="g-icon">🤏</span><strong>右手 PINCH 捏合</strong><span>確認目前選取的卡片（中／無名指伸直、拇指食指捏合）；OK 不會確認，兩者分開</span></div>
         <div class="guide-item"><span class="g-icon">👌👌</span><strong>雙手都比 OK＋拉開／靠攏</strong><span>縮放示範內容；此時不移動、不切卡，放開任一手停止</span></div>
@@ -72,11 +72,11 @@
       </div>
     </section>
 
-    <p id="logBanner" class="banner">啟動鏡頭後：左手張掌維持啟動並當開關，右手比 OK 上下連續捲動、左右累積切卡（往右切上一張、往左切下一張），右手非 OK 不移動；左手握拳或放下停止。右手捏合確認卡片（OK 不確認）；雙手都比 OK 拉開／靠攏縮放（優先縮放不移動）。</p>
+    <p id="logBanner" class="banner">啟動鏡頭後：左手張掌＋右手 OK 上下連續捲動；左手 OK＋右手張掌左右移累積切卡（往右切上一張、往左切下一張，不用甩）；左手握拳或放下停止。右手捏合確認卡片（OK 不確認）；雙手都比 OK 拉開／靠攏縮放（優先縮放不移動）。</p>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js" crossorigin="anonymous"></script>
-  <script src="./app.js?v=swap-swipe-1"></script>
+  <script src="./app.js?v=swap-hands-swipe-1"></script>
 </body>
 </html>
