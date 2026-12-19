@@ -93,7 +93,138 @@ const ARM_HOLD_MS = 600;
 const COOLDOWN_MS = 800;
 const IDLE_TIMEOUT_MS = 6000;
 
-const roi = { x: 200, y: 60, w: 560, h: 420 };
+// ROI 可調整（攝影機小視訊上操作）：正規化座標存 localStorage，換顯示尺寸不跑位
+const ROI_DEFAULT = { type: "rect", rect: { x: 0.25, y: 120/720, w: 0.5, h: 480/720 }, polygon: [] };
+let roiData = loadRoi();
+let roiMode = "rect"; // "rect" | "polygon"
+let roiDrag = null;   // {start:{x,y}, current:{x,y}} 正規化
+let roiDraft = [];    // 多邊形草稿頂點（正規化）
+let roiHover = null;
+function clamp01(v){ return Math.max(0, Math.min(1, v)); }
+function loadRoi(){
+  try{
+    const raw = localStorage.getItem("no2-demo-roi");
+    if(!raw) return JSON.parse(JSON.stringify(ROI_DEFAULT));
+    const d = JSON.parse(raw);
+    if(d && d.type === "polygon" && Array.isArray(d.polygon) && d.polygon.length >= 3)
+      return { type:"polygon", rect:{...ROI_DEFAULT.rect}, polygon:d.polygon.map(pt=>({x:clamp01(pt.x),y:clamp01(pt.y)})) };
+    if(d && d.rect && d.rect.w > 0.02 && d.rect.h > 0.02)
+      return { type:"rect", rect:{x:clamp01(d.rect.x),y:clamp01(d.rect.y),w:clamp01(d.rect.w),h:clamp01(d.rect.h)}, polygon:[] };
+  }catch(e){}
+  return JSON.parse(JSON.stringify(ROI_DEFAULT));
+}
+function saveRoi(){ try{ localStorage.setItem("no2-demo-roi", JSON.stringify(roiData)); }catch(e){} }
+function roiRectPx(){ const r=roiData.rect; return {x:r.x*canvas.width,y:r.y*canvas.height,w:r.w*canvas.width,h:r.h*canvas.height}; }
+function roiBBoxPx(){
+  if(roiData.type==="polygon" && roiData.polygon.length>=3){
+    const xs=roiData.polygon.map(pt=>pt.x*canvas.width), ys=roiData.polygon.map(pt=>pt.y*canvas.height);
+    return {x:Math.min(...xs),y:Math.min(...ys),w:Math.max(...xs)-Math.min(...xs),h:Math.max(...ys)-Math.min(...ys)};
+  }
+  return roiRectPx();
+}
+function pointInPolygon(x,y,pts){
+  let inside=false;
+  for(let i=0,j=pts.length-1;i<pts.length;j=i++){
+    const xi=pts[i].x*canvas.width, yi=pts[i].y*canvas.height;
+    const xj=pts[j].x*canvas.width, yj=pts[j].y*canvas.height;
+    if(((yi>y)!==(yj>y)) && (x < (xj-xi)*(y-yi)/(yj-yi)+xi)) inside=!inside;
+  }
+  return inside;
+}
+// 掌心中心（手腕0＋中指根9中點）在 ROI 內才觸發，手指壓線不失效
+function palmInsideRoi(palmX,palmY){
+  if(roiData.type==="polygon" && roiData.polygon.length>=3) return pointInPolygon(palmX,palmY,roiData.polygon);
+  const r=roiRectPx();
+  return palmX>=r.x && palmX<=r.x+r.w && palmY>=r.y && palmY<=r.y+r.h;
+}
+function drawRoi(){
+  ctx.save();
+  ctx.strokeStyle = STATE_COLOR[state] || "#9ca3af";
+  ctx.lineWidth = state === "ACTIVE" ? 4 : 2.5;
+  if(roiData.type==="polygon" && roiData.polygon.length>=3){
+    ctx.beginPath();
+    roiData.polygon.forEach((pt,i)=>{ const x=pt.x*canvas.width,y=pt.y*canvas.height; i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+    ctx.closePath(); ctx.stroke();
+    ctx.fillStyle="#facc15";
+    roiData.polygon.forEach(pt=>{ ctx.beginPath(); ctx.arc(pt.x*canvas.width,pt.y*canvas.height,4,0,2*Math.PI); ctx.fill(); });
+  } else {
+    const r=roiRectPx(); ctx.strokeRect(r.x,r.y,r.w,r.h);
+  }
+  // 拖曳預覽（黃框＋尺寸，寬高至少 40px 才套用）
+  if(roiDrag){
+    const x1=Math.min(roiDrag.start.x,roiDrag.current.x)*canvas.width, x2=Math.max(roiDrag.start.x,roiDrag.current.x)*canvas.width;
+    const y1=Math.min(roiDrag.start.y,roiDrag.current.y)*canvas.height, y2=Math.max(roiDrag.start.y,roiDrag.current.y)*canvas.height;
+    ctx.strokeStyle="#facc15"; ctx.lineWidth=2; ctx.setLineDash([6,4]); ctx.strokeRect(x1,y1,x2-x1,y2-y1); ctx.setLineDash([]);
+    ctx.fillStyle="#facc15"; ctx.font="13px sans-serif";
+    ctx.fillText(`ROI ${Math.round(x2-x1)}x${Math.round(y2-y1)}${(x2-x1<40||y2-y1<40)?" (min 40)":""}`, x1+4, Math.max(14,y1-6));
+  }
+  // 多邊形草稿預覽（黃點連線＋游標輔助線）
+  if(roiMode==="polygon" && roiDraft.length){
+    ctx.strokeStyle="#facc15"; ctx.lineWidth=2; ctx.beginPath();
+    roiDraft.forEach((pt,i)=>{ const x=pt.x*canvas.width,y=pt.y*canvas.height; i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+    if(roiDraft.length>=3) ctx.closePath();
+    ctx.stroke();
+    if(roiHover){ const last=roiDraft[roiDraft.length-1]; ctx.strokeStyle="#22d3ee"; ctx.beginPath(); ctx.moveTo(last.x*canvas.width,last.y*canvas.height); ctx.lineTo(roiHover.x*canvas.width,roiHover.y*canvas.height); ctx.stroke(); }
+    ctx.fillStyle="#facc15";
+    roiDraft.forEach(pt=>{ ctx.beginPath(); ctx.arc(pt.x*canvas.width,pt.y*canvas.height,5,0,2*Math.PI); ctx.fill(); });
+    ctx.font="13px sans-serif"; ctx.fillText(`多邊形 ${roiDraft.length} 點，Enter/雙擊確認`, 10, canvas.height-12);
+  }
+  ctx.fillStyle="rgba(9,12,16,.72)"; ctx.fillRect(canvas.width-168, canvas.height-30, 160, 22);
+  ctx.fillStyle="#cbd5e1"; ctx.font="12px sans-serif";
+  ctx.fillText(roiMode==="polygon" ? "ROI: POLYGON (P切換)" : "ROI: RECT 拖曳調整", canvas.width-160, canvas.height-15);
+  ctx.restore();
+}
+function drawRoiOnly(){ if(!stream){ ctx.clearRect(0,0,canvas.width,canvas.height); ctx.fillStyle="#090c10"; ctx.fillRect(0,0,canvas.width,canvas.height); drawRoi(); } }
+function canvasNormPoint(e){
+  const rect=canvas.getBoundingClientRect();
+  return { x:clamp01((e.clientX-rect.left)/rect.width), y:clamp01((e.clientY-rect.top)/rect.height) };
+}
+function resetRoi(){
+  roiData=JSON.parse(JSON.stringify(ROI_DEFAULT)); roiMode="rect"; roiDraft=[]; roiDrag=null; roiHover=null;
+  saveRoi(); drawRoiOnly();
+  logBanner.textContent="ROI 已重設為預設矩形並存檔（localStorage）。";
+}
+function confirmPolygon(){
+  if(roiDraft.length<3){ logBanner.textContent="多邊形需要至少 3 個點，請繼續點選。"; return; }
+  roiData={type:"polygon",rect:{...ROI_DEFAULT.rect},polygon:[...roiDraft]};
+  roiDraft=[]; saveRoi(); drawRoiOnly();
+  logBanner.textContent="ROI 多邊形已套用並存檔（localStorage），掌心中心在框內才觸發。";
+}
+canvas.addEventListener("pointerdown",(e)=>{
+  const pt=canvasNormPoint(e);
+  if(e.button===2){ resetRoi(); return; }
+  if(e.button!==0) return;
+  canvas.setPointerCapture && e.pointerId!==undefined && canvas.setPointerCapture(e.pointerId);
+  if(roiMode==="polygon"){ roiDraft.push(pt); drawRoiOnly(); }
+  else roiDrag={start:pt,current:pt};
+});
+canvas.addEventListener("pointermove",(e)=>{
+  const pt=canvasNormPoint(e); roiHover=pt;
+  if(roiDrag){ roiDrag.current=pt; drawRoiOnly(); }
+  else if(roiMode==="polygon" && roiDraft.length) drawRoiOnly();
+});
+canvas.addEventListener("pointerup",(e)=>{
+  if(!roiDrag) return;
+  const pt=canvasNormPoint(e); roiDrag.current=pt;
+  const x1=Math.min(roiDrag.start.x,pt.x), x2=Math.max(roiDrag.start.x,pt.x);
+  const y1=Math.min(roiDrag.start.y,pt.y), y2=Math.max(roiDrag.start.y,pt.y);
+  roiDrag=null;
+  if((x2-x1)*canvas.width>=40 && (y2-y1)*canvas.height>=40){
+    roiData={type:"rect",rect:{x:x1,y:y1,w:x2-x1,h:y2-y1},polygon:[]};
+    saveRoi(); logBanner.textContent="ROI 矩形已套用並存檔（localStorage），掌心中心在框內才觸發。";
+  } else logBanner.textContent="ROI 太小（寬高至少 40px），未套用。";
+  drawRoiOnly();
+});
+canvas.addEventListener("dblclick",(e)=>{ if(roiMode==="polygon"){ e.preventDefault(); confirmPolygon(); } });
+canvas.addEventListener("contextmenu",(e)=>{ e.preventDefault(); resetRoi(); });
+window.addEventListener("keydown",(e)=>{
+  if(e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  const k=e.key.toLowerCase();
+  if(k==="p"){ roiMode = roiMode==="polygon" ? "rect" : "polygon"; roiDraft=[]; roiDrag=null; drawRoiOnly(); logBanner.textContent = roiMode==="polygon" ? "ROI 多邊形模式：在小視訊逐點點選，Enter 或雙擊確認，右鍵/C 重設。" : "ROI 矩形模式：在小視訊拖曳畫框，右鍵/C 重設。"; }
+  else if(k==="c") resetRoi();
+  else if(e.key==="Enter" && roiMode==="polygon") confirmPolygon();
+});
+drawRoiOnly();
 const STATE_COLOR = {
   IDLE: "#9ca3af",
   ARMING: "#facc15",
@@ -251,11 +382,7 @@ hands.onResults((results) => {
       const palmX = ((lms[0].x + lms[9].x) * 0.5) * canvas.width;
       const palmY = ((lms[0].y + lms[9].y) * 0.5) * canvas.height;
 
-      const inside =
-        palmX >= roi.x &&
-        palmX <= roi.x + roi.w &&
-        palmY >= roi.y &&
-        palmY <= roi.y + roi.h;
+      const inside = palmInsideRoi(palmX, palmY);
 
       ctx.beginPath();
       ctx.arc(palmX, palmY, 7, 0, 2 * Math.PI);
@@ -418,14 +545,13 @@ hands.onResults((results) => {
   ctx.fillText("ZOOM " + zoomScale.toFixed(2) + "x", canvas.width - zw - 12, 32);
   const barY = 90 + ((scrollOffset % 360) + 360) % 360;
   ctx.fillStyle = "#38bdf8"; ctx.fillRect(canvas.width - 14, barY, 6, 60);
-  ctx.strokeStyle = STATE_COLOR[state] || "#9ca3af";
-  ctx.lineWidth = state === "ACTIVE" ? 4 : 2.5;
-  ctx.strokeRect(roi.x, roi.y, roi.w, roi.h);
+  drawRoi();
 
   if (state === "ARMING") {
     const ratio = Math.min(1, (now - armStartTime) / ARM_HOLD_MS);
+    const bb = roiBBoxPx();
     ctx.fillStyle = "#facc15";
-    ctx.fillRect(roi.x, roi.y - 12, roi.w * ratio, 6);
+    ctx.fillRect(bb.x, Math.max(0, bb.y - 12), bb.w * ratio, 6);
   }
 });
 
