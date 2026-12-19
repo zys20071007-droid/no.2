@@ -29,10 +29,6 @@
       <span>捲動：<strong id="scrollLabel">0</strong></span>
     </div>
 
-    <div class="stage">
-      <video id="video" playsinline muted></video>
-      <canvas id="overlay" width="960" height="540"></canvas>
-    </div>
     </section>
 
 
@@ -55,6 +51,11 @@
           <p>段落 4：沒有鏡頭時也可以用滑鼠點卡片與按鈕操作。</p>
           <p>段落 5：捲到底了，再食指向上捲回去。</p>
         </div>
+      </div>
+      <div class="stage pip" aria-label="鏡頭畫面（小視窗）">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay" width="960" height="540"></canvas>
+        <span class="pip-label">鏡頭</span>
       </div>
     </section>
     </div>

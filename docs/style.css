@@ -99,3 +99,13 @@ canvas {
 .workspace .stage{max-width:none}
 .guide{margin-top:18px}
 @media (max-width:900px){.workspace{grid-template-columns:1fr}.workspace .demo-area{position:static;max-height:none}}
+
+/* Small floating video (picture-in-picture) over the demo content */
+.workspace{display:block}
+.panel-left{min-width:0}
+.workspace .demo-area{position:relative;margin-top:0;max-height:none;overflow:visible;padding-bottom:24px}
+.stage.pip{position:absolute;right:16px;bottom:16px;width:min(320px,42vw);max-width:320px;aspect-ratio:16/9;z-index:20;border:2px solid #35465e;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.55);background:#090c10}
+.stage.pip video,.stage.pip canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pip-label{position:absolute;left:8px;top:6px;z-index:2;padding:2px 8px;border-radius:999px;background:rgba(9,12,16,.72);color:#cbd5e1;font-size:12px;pointer-events:none}
+.controls,.status-bar{position:relative;z-index:5}
+@media (max-width:900px){.stage.pip{width:min(200px,52vw);right:10px;bottom:10px}}
