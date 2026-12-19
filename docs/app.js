@@ -34,22 +34,16 @@ let lastCommandTime = 0;
 let modifierSince = 0;      // 左手 OK（開關）持續起始
 let modifierOn = false;     // 雙手模式開關
 let modifierLostAt = 0;
-let smoothRightPalm = null; // 右手掌心 EMA
-let prevRightPalm = null;
-let horizAccum = 0;         // 左右累積位移，滿門檻切卡
-let axisLock = null;        // "H"=左右切卡 / "V"=上下捲動，鎖定後直到停頓
-let axisPending = {x:0,y:0};
-let axisLastMoveAt = 0;
+// 左右切卡與上下捲動完全獨立：各自平滑、死區、累積/門檻，不共用主軸鎖定
+let horizSmooth = null, horizPrev = null, horizAccum = 0, horizLastMoveAt = 0;
+let vertSmooth = null, vertPrev = null, vertLastMoveAt = 0;
 let rightPalmMoving = false; // 右手張掌移動中：左右切卡＋上下捲動（左手 OK 開關 ON 時）
 let swipeOn = false;        // （舊切卡模式旗標，保留相容 reset）
 let smoothSwipePalm = null; let prevSwipePalm = null;
 let lastDelta = {x:0,y:0};
 const MODIFIER_HOLD_MS = 250;
-const PALM_EMA = 0.28;      // 越小越平滑（加強平滑防誤判）
-const DELTA_DEADZONE = 2.5; // px/幀，加大死區防抖動誤判
-const AXIS_LOCK_PX = 18;    // 累積位移達此值才鎖定主軸
-const AXIS_RATIO = 2;       // 主軸須大於另一軸 2 倍
-const AXIS_PAUSE_MS = 250;  // 停頓超過此時間解除主軸鎖定
+const HORIZ_EMA = 0.28, HORIZ_DEADZONE = 2.5, HORIZ_PAUSE_MS = 600; // 左右獨立參數
+const VERT_EMA = 0.28, VERT_DEADZONE = 2.5; // 上下獨立參數
 const SCROLL_GAIN = 2.0;
 const MAX_SCROLL_PER_FRAME = 26;
 const CARD_SWITCH_PX = 110;
@@ -145,9 +139,9 @@ function classifyStaticGesture(lms) {
   return "OTHER";
 }
 
-function resetTwoHandAnchor(){ smoothRightPalm=null; prevRightPalm=null; lastDelta={x:0,y:0}; rightPalmMoving=false; horizAccum=0; axisLock=null; axisPending={x:0,y:0}; axisLastMoveAt=0; }
+function resetTwoHandAnchor(){ horizSmooth=horizPrev=vertSmooth=vertPrev=null; lastDelta={x:0,y:0}; rightPalmMoving=false; horizAccum=0; horizLastMoveAt=vertLastMoveAt=0; }
 function resetSwipeAnchor(){ smoothSwipePalm=null; prevSwipePalm=null; horizAccum=0; swipeOn=false; }
-// 分工：左手 OK（開關）＋右手張掌移動=左右累積切卡＋上下捲動（主軸鎖定區分）；雙OK=縮放（外層優先）
+// 分工：左手 OK（開關）＋右手張掌移動=左右累積切卡＋上下捲動（兩軸獨立判斷）；雙OK=縮放（外層優先）
 function handleTwoHand(handsInRoi, now){
   const left = handsInRoi.find(h=>h.side==="Left");
   const right = handsInRoi.find(h=>h.side==="Right");
@@ -164,43 +158,22 @@ function handleTwoHand(handsInRoi, now){
   if(!modifierOn || !right){ if(!right) resetTwoHandAnchor(); return null; }
   // 移動模式：右手必須張掌，用右手掌位移區分左右（累積滿 110px 切卡）/上下（連續捲動）
   if(right.gesture!=="OPEN_PALM"){ resetTwoHandAnchor(); horizAccum=0; lastDelta={x:0,y:0}; return null; }
-  if(state==="COOLDOWN"){ prevRightPalm=null; smoothRightPalm=null; rightPalmMoving=false; return null; }
+  if(state==="COOLDOWN"){ horizSmooth=horizPrev=vertSmooth=vertPrev=null; rightPalmMoving=false; return null; }
   rightPalmMoving=true;
   lastActiveTime=now;
-  if(!smoothRightPalm){ smoothRightPalm={x:right.palmX,y:right.palmY}; prevRightPalm={...smoothRightPalm}; return null; }
-  smoothRightPalm.x += (right.palmX-smoothRightPalm.x)*PALM_EMA;
-  smoothRightPalm.y += (right.palmY-smoothRightPalm.y)*PALM_EMA;
-  let dx=smoothRightPalm.x-prevRightPalm.x;
-  let dy=smoothRightPalm.y-prevRightPalm.y;
-  prevRightPalm={...smoothRightPalm};
-  if(Math.abs(dx)<DELTA_DEADZONE) dx=0;
-  if(Math.abs(dy)<DELTA_DEADZONE) dy=0;
-  // 主軸鎖定：停頓解除；未鎖定先累積，較大方向須 > 另一方向 2 倍才鎖定
-  if(dx===0 && dy===0){
-    if(axisLock && now-axisLastMoveAt>AXIS_PAUSE_MS){ axisLock=null; axisPending={x:0,y:0}; horizAccum=0; }
-  } else {
-    axisLastMoveAt=now;
-    if(!axisLock){
-      axisPending.x+=dx; axisPending.y+=dy;
-      const ax=Math.abs(axisPending.x), ay=Math.abs(axisPending.y);
-      if(ax>=AXIS_LOCK_PX && ax>ay*AXIS_RATIO) axisLock="H";
-      else if(ay>=AXIS_LOCK_PX && ay>ax*AXIS_RATIO) axisLock="V";
-      else if(ax>=AXIS_LOCK_PX && ay>=AXIS_LOCK_PX) axisPending={x:0,y:0}; // 斜向不明，丟棄重累
-      dx=0; dy=0; // 鎖定前不動作，避免左右/上下同時誤觸
-      if(axisLock){ // 鎖定當下補上累積量
-        if(axisLock==="H") dx=axisPending.x; else dy=axisPending.y;
-        axisPending={x:0,y:0};
-      }
-    } else if(axisLock==="H"){
-      if(Math.abs(dy)>Math.abs(dx)*AXIS_RATIO) dx=0; // 明顯垂直時不累積切卡
-      dy=0; // 鎖左右：垂直位移不捲動
-    } else { // 鎖上下
-      if(Math.abs(dx)>Math.abs(dy)*AXIS_RATIO) dy=0; // 明顯水平時不捲動
-      dx=0; // 水平位移不切卡
-    }
-  }
+  if(!horizSmooth){ horizSmooth={x:right.palmX}; horizPrev={...horizSmooth}; vertSmooth={y:right.palmY}; vertPrev={...vertSmooth}; return null; }
+  // 左右判斷（獨立）：只看水平位移，累積滿 110px 切卡
+  horizSmooth.x += (right.palmX-horizSmooth.x)*HORIZ_EMA;
+  let dx=horizSmooth.x-horizPrev.x; horizPrev={...horizSmooth};
+  if(Math.abs(dx)<HORIZ_DEADZONE) dx=0;
+  if(dx!==0){ horizLastMoveAt=now; horizAccum+=dx; }
+  else if(horizAccum && now-horizLastMoveAt>HORIZ_PAUSE_MS) horizAccum=0; // 左右自己停頓清累積，不影響上下
+  // 上下判斷（獨立）：只看垂直位移，連續捲動，斜向時照樣捲
+  vertSmooth.y += (right.palmY-vertSmooth.y)*VERT_EMA;
+  let dy=vertSmooth.y-vertPrev.y; vertPrev={...vertSmooth};
+  if(Math.abs(dy)<VERT_DEADZONE) dy=0;
+  if(dy!==0) vertLastMoveAt=now;
   lastDelta={x:dx,y:dy};
-  horizAccum += dx;
   if(dy!==0){
     const box=document.getElementById("scrollBox");
     const amt=Math.max(-MAX_SCROLL_PER_FRAME,Math.min(MAX_SCROLL_PER_FRAME,-dy*SCROLL_GAIN));
@@ -393,7 +366,7 @@ hands.onResults((results) => {
   gestureLabel.textContent = okZoomActive
     ? `雙手 OK 縮放中 · ${zoomScale.toFixed(2)}x（拉開放大／靠攏縮小）`
     : modifierOn
-    ? rightPalmMoving ? `左手 OK 開關＋右手張掌移動中 · ${axisLock==="H"?"左右鎖定":axisLock==="V"?"上下鎖定":"方向判定中"} · 切卡累積 ${Math.round(horizAccum)}/${CARD_SWITCH_PX}px（往右下一張／往左上一張）` : `移動模式 ON · 右手張掌左右移切卡、上下移捲動`
+    ? rightPalmMoving ? `左手 OK 開關＋右手張掌移動中 · 左右/上下獨立 · 切卡累積 ${Math.round(horizAccum)}/${CARD_SWITCH_PX}px（往右下一張／往左上一張）` : `移動模式 ON · 右手張掌左右移切卡、上下移捲動`
     : (dynamicEvent || displayGesture);
 
   if (commandLabel)
