@@ -12,8 +12,25 @@ class ROIManager:
         self.reference_size=tuple(reference_size or (1280,720))
         rw,rh=self.reference_size
         base=list(rect) if rect else list(self.DEFAULT_RECT)
-        self.rect_norm=list(rect_norm) if rect_norm else [base[0]/rw,base[1]/rh,base[2]/rw,base[3]/rh]
-        self.polygon_norm=[list(pt) for pt in polygon_norm] if polygon_norm else [[pt[0]/rw,pt[1]/rh] for pt in (polygon or [])]
+        rect_from_px=[base[0]/rw,base[1]/rh,base[2]/rw,base[3]/rh]
+        if rect and rect_norm and any(abs(a-b)>0.01 for a,b in zip(rect_from_px,rect_norm)):
+            # Hand-edited rect in settings.yaml wins over stale rect_norm;
+            # otherwise the edit would be silently ignored.
+            print("提示：settings.yaml 的 roi.rect 與 rect_norm 不一致，"
+                  "以手改的 rect 為準（rect_norm 會在下次存檔時同步）。")
+            self.rect_norm=rect_from_px
+        else:
+            self.rect_norm=list(rect_norm) if rect_norm else rect_from_px
+        polygon_from_px=[[pt[0]/rw,pt[1]/rh] for pt in (polygon or [])]
+        if polygon and polygon_norm and (
+                len(polygon_from_px)!=len(polygon_norm) or
+                any(abs(a-c)>0.01 or abs(b-d)>0.01
+                    for (a,b),(c,d) in zip(polygon_from_px,polygon_norm))):
+            print("提示：settings.yaml 的 roi.polygon 與 polygon_norm 不一致，"
+                  "以手改的 polygon 為準（polygon_norm 會在下次存檔時同步）。")
+            self.polygon_norm=polygon_from_px
+        else:
+            self.polygon_norm=[list(pt) for pt in polygon_norm] if polygon_norm else polygon_from_px
         self._frame_shape=(rh,rw,3)
         self.config_path=str(resolve_path(config_path or PROJECT_ROOT / 'config' / 'settings.yaml'))
         self.polygon_mode=bool(self.polygon_norm)
