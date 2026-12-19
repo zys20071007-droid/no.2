@@ -29,6 +29,44 @@ let zoomScale = 1.0;
 let scrollOffset = 0;
 let pointHistory = [];
 let pinchWasActive = false;
+let focusIndex = 0;
+let confirmCount = 0;
+const demoCards = () => Array.from(document.querySelectorAll(".demo-card"));
+function selectCard(i) {
+  const cards = demoCards(); if (!cards.length) return;
+  focusIndex = (i + cards.length) % cards.length;
+  cards.forEach((c, idx) => c.classList.toggle("selected", idx === focusIndex));
+  const label = document.getElementById("focusLabel");
+  if (label) label.textContent = cards[focusIndex].dataset.title;
+  cards[focusIndex].scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+}
+function applyWebCommand(cmd) {
+  const cards = demoCards();
+  if (cmd === "PINCH" && cards[focusIndex]) {
+    confirmCount += 1;
+    cards[focusIndex].classList.add("confirmed");
+    const btn = cards[focusIndex].querySelector(".card-btn");
+    if (btn) btn.click();
+    const cl = document.getElementById("confirmLabel");
+    if (cl) cl.textContent = String(confirmCount);
+  } else if (cmd === "SWIPE_RIGHT") selectCard(focusIndex + 1);
+  else if (cmd === "SWIPE_LEFT") selectCard(focusIndex - 1);
+  else if (cmd === "POINT_SCROLL_DOWN" || cmd === "POINT_SCROLL_UP") {
+    const box = document.getElementById("scrollBox");
+    const dy = cmd.endsWith("DOWN") ? 160 : -160;
+    if (box) box.scrollBy({ top: dy, behavior: "smooth" });
+    window.scrollBy({ top: dy / 2, behavior: "smooth" });
+  } else if (cmd === "TWO_HAND_SPREAD" || cmd === "TWO_HAND_CLOSE") {
+    const z = document.getElementById("zoomContent");
+    if (z) z.style.transform = `scale(${zoomScale})`;
+  }
+}
+document.querySelectorAll(".demo-card").forEach((card, idx) => {
+  card.addEventListener("click", () => selectCard(idx));
+  const btn = card.querySelector(".card-btn");
+  if (btn) btn.addEventListener("click", (e) => { e.stopPropagation(); selectCard(idx); card.classList.add("confirmed"); });
+});
+selectCard(0);
 
 const ARM_HOLD_MS = 600;
 const COOLDOWN_MS = 800;
@@ -232,7 +270,8 @@ hands.onResults((results) => {
         countLabel.textContent = String(triggerCount);
         state = "COOLDOWN";
         cooldownEndTime = now + COOLDOWN_MS;
-        logBanner.textContent = `成功觸發指令：【${cmd}】（累計 ${triggerCount} 次）`;
+        applyWebCommand(cmd);
+        logBanner.textContent = `成功觸發指令：【${cmd}】（累計 ${triggerCount} 次）已操作網頁示範區`;
       }
     } else if (state === "COOLDOWN") {
       if (now >= cooldownEndTime) {
@@ -319,7 +358,7 @@ btnReset.addEventListener("click", () => {
   triggerCount = 0;
   palmHistory = [];
   prevTwoHandsDist = null;
-  zoomScale = 1.0; scrollOffset = 0; pointHistory = []; pinchWasActive = false;
+  zoomScale = 1.0; scrollOffset = 0; confirmCount = 0; selectCard(0); const _z=document.getElementById("zoomContent"); if(_z)_z.style.transform="scale(1)"; const _cl=document.getElementById("confirmLabel"); if(_cl)_cl.textContent="0"; demoCards().forEach(c=>c.classList.remove("confirmed")); pointHistory = []; pinchWasActive = false;
   stateLabel.textContent = "IDLE";
   gestureLabel.textContent = "NONE";
   countLabel.textContent = "0";
