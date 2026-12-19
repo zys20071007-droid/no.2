@@ -64,7 +64,13 @@ class HandTracker:
     @staticmethod
     def _create_landmarker(model_path, max_num_hands,
                            min_detection_confidence, min_tracking_confidence):
-        base_options = python.BaseOptions(model_asset_path=model_path)
+        # Pass the model as bytes, not a path: MediaPipe's native loader
+        # cannot open paths containing non-ASCII characters on Windows
+        # (e.g. a project folder named in Chinese) and fails with
+        # "Unable to open file ... errno=-1" even when the file exists.
+        with open(model_path, "rb") as f:
+            model_buffer = f.read()
+        base_options = python.BaseOptions(model_asset_buffer=model_buffer)
         options = vision.HandLandmarkerOptions(
             base_options=base_options,
             # VIDEO mode: min_tracking_confidence actually applies (IMAGE mode has no tracking state)
