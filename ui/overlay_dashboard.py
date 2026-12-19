@@ -9,7 +9,8 @@ class OverlayDashboard:
         "COOLDOWN": (255, 180, 50),
     }
 
-    def __init__(self):
+    def __init__(self, arming_hold_sec: float = 0.5):
+        self.arming_hold_sec=arming_hold_sec
         self._banner_text = ""
         self._banner_until = 0.0
 
@@ -36,7 +37,7 @@ class OverlayDashboard:
 
         if state == "ARMING" and arm_progress > 0:
             x1, y1, x2, _ = roi_manager.get_active_bbox(frame.shape)
-            bar_w = int((x2 - x1) * arm_progress)
+            bar_w = int((x2 - x1) * max(0.0, min(1.0, arm_progress)))
             cv2.rectangle(frame, (x1, max(52, y1 - 12)), (x1 + bar_w, max(58, y1 - 6)), (0, 215, 255), -1)
 
         if self._banner_text and now <= self._banner_until:
@@ -46,7 +47,7 @@ class OverlayDashboard:
         cv2.rectangle(frame, (0, h - 32), (w, h), (20, 24, 32), -1)
         cv2.putText(
             frame,
-            "OpenPalm(0.5s)=Activate | Swipe=Window | Pinch=Play/Pause | PointSwipe=Scroll | TwoHands=Zoom | Fist=Exit | [P]Poly [C]Reset [Q]Quit",
+            f"OpenPalm({self.arming_hold_sec:g}s)=Activate | Swipe=Window | Pinch=Play/Pause | PointSwipe=Scroll | TwoHands=Zoom | Fist=Exit | [P]Poly [C]Reset [Q]Quit",
             (14, h - 10),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.48,

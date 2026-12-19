@@ -1,18 +1,19 @@
 import math
 from collections import Counter, deque
+from core.types import TemporalOutput
 
 
 class TemporalAnalyzer:
     def __init__(
         self,
         hold_frames: int = 4,
-        frame_step_swipe_factor: float = 0.16,
-        frame_step_scroll_factor: float = 0.14,
+        frame_step_swipe_factor: float = 0.15,
+        frame_step_scroll_factor: float = 0.15,
         stillness_threshold: float = 0.10,
         recenter_tolerance: float = 0.35,
         lost_frame_grace: int = 4,
     ):
-        self.hold_frames = hold_frames
+        self.hold_frames = max(1,int(hold_frames))
         self.frame_step_swipe_factor = frame_step_swipe_factor
         self.frame_step_scroll_factor = frame_step_scroll_factor
         self.stillness_threshold = stillness_threshold
@@ -24,6 +25,7 @@ class TemporalAnalyzer:
         self._lost_frames = 0
         self._gesture_buf = deque(maxlen=hold_frames)
         self._prev_two_hand_dist = None
+        self._prev_ts = None
 
     def notify_hand_lost(self):
         self._lost_frames += 1
@@ -36,6 +38,7 @@ class TemporalAnalyzer:
         self._lost_frames = 0
         self._gesture_buf.clear()
         self._prev_two_hand_dist = None
+        self._prev_ts = None
 
     def set_anchor(self, cursor_pos):
         self._anchor_cursor = cursor_pos
@@ -68,7 +71,7 @@ class TemporalAnalyzer:
         stable_gesture = "NONE"
         if len(self._gesture_buf) >= self.hold_frames:
             top_g, top_cnt = Counter(self._gesture_buf).most_common(1)[0]
-            if top_cnt >= max(3, self.hold_frames - 1):
+            if top_cnt >= min(self.hold_frames, max(1, self.hold_frames - 1)):
                 stable_gesture = top_g
 
         # 兩幀相對位移（追蹤食指指尖）
@@ -79,6 +82,12 @@ class TemporalAnalyzer:
         else:
             dx, dy = 0.0, 0.0
 
+        # Normalize displacement to a 30fps-equivalent step (seconds-based)
+        if self._prev_ts is not None and now is not None:
+            dt=max(1e-3, min(0.25, now-self._prev_ts))
+            factor=(1.0/30.0)/dt
+            dx*=factor; dy*=factor
+        self._prev_ts=now
         self._prev_cursor = (cx, cy)
         step_dist = math.hypot(dx, dy)
         norm_speed = step_dist / scale
@@ -121,12 +130,4 @@ class TemporalAnalyzer:
                 dynamic_event = "SCROLL_DOWN" if dy > 0 else "SCROLL_UP"
                 scroll_amount = dy / scale
 
-        return {
-            "static_gesture": stable_gesture,
-            "dynamic_event": dynamic_event,
-            "scroll_amount": scroll_amount,
-            "palm_delta": (dx, dy),
-            "palm_center": (cx, cy),
-            "is_steady": is_steady,
-            "is_recentered": is_recentered,
-        }
+        return TemporalOutput(static_gesture=stable_gesture, dynamic_event=dynamic_event, scroll_amount=scroll_amount, palm_delta=(dx,dy), palm_center=(cx,cy), is_steady=is_steady, is_recentered=is_recentered)

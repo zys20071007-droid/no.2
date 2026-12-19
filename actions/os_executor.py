@@ -4,6 +4,8 @@ import yaml
 from pynput.keyboard import Controller as KeyboardController, Key
 from pynput.mouse import Controller as MouseController
 from actions.external_bridge import ExternalBridge
+from core.config_schema import validate_gestures
+from core.paths import PROJECT_ROOT, resolve_path
 
 KEY_NAME_MAP = {
     "alt": Key.alt,
@@ -37,8 +39,8 @@ APP_WHITELIST = {
 
 
 class OSExecutor:
-    def __init__(self, gestures_path: str = "config/gestures.yaml", bridge=None):
-        self.gestures_path = gestures_path
+    def __init__(self, gestures_path=None, bridge=None):
+        self.gestures_path = str(resolve_path(gestures_path or PROJECT_ROOT / "config" / "gestures.yaml"))
         self.keyboard = KeyboardController()
         self.mouse = MouseController()
         self.bridge = bridge or ExternalBridge()
@@ -58,8 +60,8 @@ class OSExecutor:
     def _load_config(self) -> dict:
         try:
             with open(self.gestures_path, "r", encoding="utf-8") as f:
-                return yaml.safe_load(f) or {}
-        except FileNotFoundError:
+                return validate_gestures(yaml.safe_load(f) or {})
+        except (FileNotFoundError, yaml.YAMLError, OSError):
             return {}
 
     def cycle_profile(self) -> str:
@@ -71,11 +73,15 @@ class OSExecutor:
 
     def _press_hotkey(self, keys: list):
         resolved = [KEY_NAME_MAP.get(str(k).lower(), k) for k in keys]
-        for k in resolved:
-            self.keyboard.press(k)
-        time.sleep(0.03)
-        for k in reversed(resolved):
-            self.keyboard.release(k)
+        pressed=[]
+        try:
+            for k in resolved:
+                self.keyboard.press(k); pressed.append(k)
+            time.sleep(0.03)
+        finally:
+            for k in reversed(pressed):
+                try: self.keyboard.release(k)
+                except Exception: pass
 
     def execute_gesture_event(self, gesture_event: str, scroll_amount: float = 0.0):
         if not gesture_event:
@@ -112,21 +118,25 @@ class OSExecutor:
 
         elif act_type == "media":
             m_key = MEDIA_KEY_MAP.get(str(rule.get("key", "")).lower())
-            if m_key:
-                self.keyboard.press(m_key)
-                self.keyboard.release(m_key)
+            if not m_key:
+                return None, f"Failed: unknown media key {rule.get('key')}"
+            try: self.keyboard.press(m_key)
+            finally: self.keyboard.release(m_key)
             return intent, label
 
         elif act_type == "launch_app":
             app_key = str(rule.get("app", "")).lower()
             cmd = APP_WHITELIST.get(app_key)
-            if cmd:
-                subprocess.Popen(cmd)
+            if not cmd:
+                return None, f"Failed: app not whitelisted {app_key}"
+            try: subprocess.Popen(cmd)
+            except OSError as exc: return None, f"Failed: {exc}"
             return intent, label
 
         elif act_type == "external_cmd":
             command = rule.get("command", intent)
-            self.bridge.send_command(command, payload={"gesture": gesture_event, "amount": round(scroll_amount, 3)})
+            ok=self.bridge.send_command(command, payload={"gesture": gesture_event, "amount": round(scroll_amount, 3)})
+            if not ok: return None, f"Failed: external bridge unavailable ({command})"
             return intent, label
 
-        return intent, label
+        return None, f"Failed: unknown action type {act_type}"

@@ -2,13 +2,36 @@ import os
 import cv2
 import numpy as np
 import yaml
+from core.paths import PROJECT_ROOT, resolve_path
 
 
 class ROIManager:
-    def __init__(self, rect=None, polygon=None, config_path: str = "config/settings.yaml"):
-        self.rect = list(rect) if rect else [320, 120, 960, 600]
-        self.polygon = [list(pt) for pt in polygon] if polygon else []
-        self.config_path = config_path
+    DEFAULT_RECT=[160,60,1120,660]
+    def __init__(self, rect=None, polygon=None, config_path=None, rect_norm=None, polygon_norm=None, reference_size=(1280,720)):
+        self.reference_size=tuple(reference_size or (1280,720))
+        rw,rh=self.reference_size
+        base=list(rect) if rect else list(self.DEFAULT_RECT)
+        self.rect_norm=list(rect_norm) if rect_norm else [base[0]/rw,base[1]/rh,base[2]/rw,base[3]/rh]
+        self.polygon_norm=[list(pt) for pt in polygon_norm] if polygon_norm else [[pt[0]/rw,pt[1]/rh] for pt in (polygon or [])]
+        self._frame_shape=(rh,rw,3)
+        self.config_path=str(resolve_path(config_path or PROJECT_ROOT / 'config' / 'settings.yaml'))
+        self.polygon_mode=bool(self.polygon_norm)
+        self._dragging=False
+        self._drag_start=None
+        self._drag_current=None
+        self._draft_polygon=[]
+    @property
+    def rect(self):
+        h,w=self._frame_shape[:2]; return [int(self.rect_norm[0]*w),int(self.rect_norm[1]*h),int(self.rect_norm[2]*w),int(self.rect_norm[3]*h)]
+    @rect.setter
+    def rect(self,value):
+        h,w=self._frame_shape[:2]; self.rect_norm=[value[0]/w,value[1]/h,value[2]/w,value[3]/h]
+    @property
+    def polygon(self):
+        h,w=self._frame_shape[:2]; return [[int(x*w),int(y*h)] for x,y in self.polygon_norm]
+    @polygon.setter
+    def polygon(self,value):
+        h,w=self._frame_shape[:2]; self.polygon_norm=[[pt[0]/w,pt[1]/h] for pt in (value or [])]
 
         self.polygon_mode = bool(self.polygon)
         self._dragging = False
@@ -17,6 +40,7 @@ class ROIManager:
         self._draft_polygon = []
 
     def _clamp_rect(self, frame_shape):
+        self._frame_shape=frame_shape
         h, w = frame_shape[:2]
         x1, y1, x2, y2 = self.rect
         x1 = max(0, min(w - 10, int(x1)))
@@ -27,7 +51,8 @@ class ROIManager:
 
     def get_active_bbox(self, frame_shape):
         h, w = frame_shape[:2]
-        if self.polygon and len(self.polygon) >= 3:
+        self._frame_shape=frame_shape
+        if self.polygon_mode and self.polygon and len(self.polygon) >= 3:
             pts = np.array(self.polygon, dtype=np.int32)
             x, y, bw, bh = cv2.boundingRect(pts)
             x1 = max(0, x)
@@ -51,7 +76,7 @@ class ROIManager:
         return gx, gy
 
     def is_point_inside(self, gx: int, gy: int) -> bool:
-        if self.polygon and len(self.polygon) >= 3:
+        if self.polygon_mode and self.polygon and len(self.polygon) >= 3:
             pts = np.array(self.polygon, dtype=np.int32)
             return cv2.pointPolygonTest(pts, (float(gx), float(gy)), False) >= 0
         x1, y1, x2, y2 = self.rect
@@ -67,9 +92,10 @@ class ROIManager:
         self._draft_polygon = []
         self.polygon_mode = False
         if reset_rect:
-            self.rect = [320, 120, 960, 600]
+            self.rect = list(self.DEFAULT_RECT)
 
     def handle_mouse_event(self, event, x: int, y: int, frame_shape=None):
+        if frame_shape is not None: self._frame_shape=frame_shape
         if not self.polygon_mode:
             if event == cv2.EVENT_LBUTTONDOWN:
                 self._dragging = True
@@ -101,17 +127,26 @@ class ROIManager:
     def save_to_config(self) -> bool:
         if not self.config_path or not os.path.exists(self.config_path):
             return False
-        with open(self.config_path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-        data.setdefault("roi", {})
-        data["roi"]["rect"] = [int(v) for v in self.rect]
-        data["roi"]["polygon"] = [[int(px), int(py)] for px, py in self.polygon]
-        with open(self.config_path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
-        return True
+        try:
+            with open(self.config_path, "r", encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            if not isinstance(data, dict): return False
+            if not isinstance(data.get("roi"), dict): data["roi"]={}
+            data["roi"]["rect"]=[int(v) for v in self.rect]
+            data["roi"]["polygon"]=[[int(px),int(py)] for px,py in self.polygon]
+            data["roi"]["rect_norm"]=[round(float(v),5) for v in self.rect_norm]
+            data["roi"]["polygon_norm"]=[[round(float(x),5),round(float(y),5)] for x,y in self.polygon_norm]
+            data["roi"]["reference_size"]=list(self.reference_size)
+            tmp=self.config_path+".tmp"
+            with open(tmp,"w",encoding="utf-8") as f:
+                yaml.safe_dump(data,f,allow_unicode=True,sort_keys=False)
+            os.replace(tmp,self.config_path); return True
+        except (OSError, yaml.YAMLError):
+            return False
 
     def draw_roi(self, frame, color=(0, 220, 120), thickness: int = 2):
-        if self.polygon and len(self.polygon) >= 3:
+        self._frame_shape=frame.shape
+        if self.polygon_mode and self.polygon and len(self.polygon) >= 3:
             pts = np.array(self.polygon, dtype=np.int32).reshape((-1, 1, 2))
             cv2.polylines(frame, [pts], isClosed=True, color=color, thickness=thickness)
         else:

@@ -1,10 +1,12 @@
 import csv
 import os
 from datetime import datetime
+from core.paths import PROJECT_ROOT, resolve_path
 
 
 class SessionLogger:
-    def __init__(self, log_dir: str = "logs", prefix: str = "hci_run"):
+    def __init__(self, log_dir=None, prefix: str = "hci_run"):
+        log_dir = str(resolve_path(log_dir or PROJECT_ROOT / "logs"))
         os.makedirs(log_dir, exist_ok=True)
         ts_str = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.filepath = os.path.join(log_dir, f"{prefix}_{ts_str}.csv")

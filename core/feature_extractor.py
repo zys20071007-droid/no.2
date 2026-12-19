@@ -37,6 +37,8 @@ class FeatureExtractor:
         return math.hypot(x1 - x2, y1 - y2)
 
     def extract(self, lms) -> dict:
+        if lms is None or len(lms) < 21:
+            raise ValueError('need 21 landmarks')
         wx, wy = self._xy(lms[self.WRIST])
         ix, iy = self._xy(lms[self.INDEX_MCP])
         mx, my = self._xy(lms[self.MIDDLE_MCP])
