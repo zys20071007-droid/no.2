@@ -13,6 +13,9 @@ roi:
   - 641
   - 440
   polygon: []
+  reference_size: [1280, 720]
+  rect_norm: [0.00234, 0.07361, 0.50078, 0.61111]
+  polygon_norm: []
 temporal:
   hold_frames: 4
   frame_step_swipe_factor: 0.15

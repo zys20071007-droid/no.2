@@ -18,8 +18,8 @@ class HandTracker:
     def __init__(
         self,
         max_num_hands: int = 2,
-        min_detection_confidence: float = 0.55,
-        min_tracking_confidence: float = 0.35,
+        min_detection_confidence: float = 0.45,
+        min_tracking_confidence: float = 0.15,
         model_path: str = "models/hand_landmarker.task",
     ):
         if not os.path.exists(model_path):
@@ -30,6 +30,9 @@ class HandTracker:
                 'Invoke-WebRequest -Uri "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" -OutFile "models\\hand_landmarker.task"'
             )
 
+        min_detection_confidence=max(0.0,min(1.0,min_detection_confidence))
+        min_tracking_confidence=max(0.0,min(1.0,min_tracking_confidence))
+        max_num_hands=max(1,int(max_num_hands))
         base_options = python.BaseOptions(model_asset_path=model_path)
         options = vision.HandLandmarkerOptions(
             base_options=base_options,
@@ -42,7 +45,7 @@ class HandTracker:
         self.landmarker = vision.HandLandmarker.create_from_options(options)
 
     def detect(self, bgr_crop):
-        if bgr_crop is None or bgr_crop.size == 0:
+        if bgr_crop is None or bgr_crop.size == 0 or not getattr(self,'landmarker',None):
             return [], None
 
         rgb = cv2.cvtColor(bgr_crop, cv2.COLOR_BGR2RGB)

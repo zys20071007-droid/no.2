@@ -20,10 +20,10 @@ def load_config(path: str = "config/settings.yaml") -> dict:
 def main():
     cfg_path = "config/settings.yaml"
     cfg = load_config(cfg_path)
-    cam_cfg = cfg.get("camera", {})
-    roi_cfg = cfg.get("roi", {})
-    temp_cfg = cfg.get("temporal", {})
-    fsm_cfg = cfg.get("fsm", {})
+    cam_cfg = cfg.get("camera") or {}
+    roi_cfg = cfg.get("roi") or {}
+    temp_cfg = cfg.get("temporal") or {}
+    fsm_cfg = cfg.get("fsm") or {}
 
     cam = CameraWorker(
         device_index=cam_cfg.get("device_index", 0),
@@ -33,18 +33,21 @@ def main():
     roi = ROIManager(
         rect=roi_cfg.get("rect", [160, 60, 1120, 660]),
         polygon=roi_cfg.get("polygon", []),
+        rect_norm=roi_cfg.get("rect_norm"),
+        polygon_norm=roi_cfg.get("polygon_norm"),
+        reference_size=tuple(roi_cfg.get("reference_size", [1280, 720])),
         config_path=cfg_path,
     )
     tracker = HandTracker(
         max_num_hands=cam_cfg.get("max_num_hands", 2),
-        min_detection_confidence=cam_cfg.get("min_detection_confidence", 0.75),
-        min_tracking_confidence=cam_cfg.get("min_tracking_confidence", 0.65),
+        min_detection_confidence=cam_cfg.get("min_detection_confidence", 0.45),
+        min_tracking_confidence=cam_cfg.get("min_tracking_confidence", 0.15),
     )
     extractor = FeatureExtractor()
     analyzer = TemporalAnalyzer(
         hold_frames=temp_cfg.get("hold_frames", 4),
-        frame_step_swipe_factor=temp_cfg.get("frame_step_swipe_factor", 0.16),
-        frame_step_scroll_factor=temp_cfg.get("frame_step_scroll_factor", 0.14),
+        frame_step_swipe_factor=temp_cfg.get("frame_step_swipe_factor", 0.15),
+        frame_step_scroll_factor=temp_cfg.get("frame_step_scroll_factor", 0.15),
         stillness_threshold=temp_cfg.get("stillness_threshold", 0.10),
         recenter_tolerance=temp_cfg.get("recenter_tolerance", 0.35),
         lost_frame_grace=temp_cfg.get("lost_frame_grace", 4),
@@ -56,7 +59,7 @@ def main():
         missing_frame_tolerance=fsm_cfg.get("missing_frame_tolerance", 6),
     )
     executor = OSExecutor()
-    dashboard = OverlayDashboard()
+    dashboard = OverlayDashboard(arming_hold_sec=fsm_cfg.get("arming_hold_sec", 0.50))
     logger = SessionLogger(log_dir="logs", prefix="hci_run")
     print(f"紀錄檔已建立：{logger.filepath}")
     print(f"目前設備設定檔：{executor.active_profile}")
@@ -161,10 +164,14 @@ def main():
             if fsm_out.get("set_anchor") and hand_in_roi:
                 analyzer.set_anchor(palm_center)
 
-            intent_name, banner = executor.execute_gesture_event(
-                fsm_out["gesture_event"],
-                scroll_amount=fsm_out.get("scroll_amount", 0.0),
-            )
+            try:
+                intent_name, banner = executor.execute_gesture_event(
+                    fsm_out["gesture_event"],
+                    scroll_amount=fsm_out.get("scroll_amount", 0.0),
+                )
+            except Exception as exc:  # isolate action errors from main loop
+                intent_name, banner = None, f"Action failed: {exc}"
+                print(banner)
             action_ts = time.perf_counter() if fsm_out["gesture_event"] else None
             if banner:
                 dashboard.set_banner(banner, now=infer_end_ts)
