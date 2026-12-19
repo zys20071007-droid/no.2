@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>視覺辨識與空間區域互動 — 網頁版雙手展示</title>
-  <link rel="stylesheet" href="./style.css?v=camera-resize-1" />
+  <link rel="stylesheet" href="./style.css?v=camera-drag-1" />
 </head>
 <body>
   <main class="container">
@@ -55,7 +55,7 @@
       <div class="stage pip" aria-label="鏡頭畫面（小視窗）">
         <video id="video" playsinline muted></video>
         <canvas id="overlay" width="960" height="540"></canvas>
-        <span class="pip-label">鏡頭 · 拖曳調整 ROI</span>
+        <span id="pipDrag" class="pip-label pip-drag" title="拖曳移動攝影機視窗（雙擊回右下角）">鏡頭 · 拖曳移動視窗</span>
         <span id="pipResize" class="pip-resize" title="拖曳調整攝影機視窗大小（雙擊重設）" aria-label="拖曳調整攝影機視窗大小"></span>
       </div>
     </section>
@@ -69,7 +69,7 @@
         <div class="guide-item"><span class="g-icon">🤏</span><strong>右手 PINCH 捏合</strong><span>確認目前選取的卡片（中／無名指伸直、拇指食指捏合）；OK 不會確認，兩者分開</span></div>
         <div class="guide-item"><span class="g-icon">👌👌</span><strong>雙手都比 OK＋拉開／靠攏</strong><span>縮放示範內容；此時不移動、不切卡，放開任一手停止</span></div>
         <div class="guide-item"><span class="g-icon">✌️☝️</span><strong>右手其他動作</strong><span>食指、PEACE 等不觸發移動指令；右手 OK 只在捲動模式（左張掌）捲動，右手張掌只在切卡模式（左 OK）切卡，避免互搶</span></div>
-        <div class="guide-item"><span class="g-icon">⬜</span><strong>ROI 可調整（小視訊上操作）</strong><span>拖曳畫矩形；按 P 切多邊形逐點點選、Enter/雙擊確認；右鍵或 C 重設預設；自動存 localStorage，掌心中心在 ROI 內才觸發；拖曳小視訊左上角可調整視窗大小（雙擊重設），大小自動保存、ROI 不跑位</span></div>
+        <div class="guide-item"><span class="g-icon">⬜</span><strong>ROI 可調整（小視訊上操作）</strong><span>拖曳畫矩形；按 P 切多邊形逐點點選、Enter/雙擊確認；右鍵或 C 重設預設；自動存 localStorage，掌心中心在 ROI 內才觸發；拖曳小視訊標題列可移動視窗位置（雙擊回右下角）；拖曳左上角可調整視窗大小（雙擊重設）；位置與大小自動保存、ROI 不跑位</span></div>
       </div>
     </section>
 
@@ -78,6 +78,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js" crossorigin="anonymous"></script>
-  <script src="./app.js?v=camera-resize-1"></script>
+  <script src="./app.js?v=camera-drag-1"></script>
 </body>
 </html>

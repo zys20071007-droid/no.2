@@ -290,10 +290,76 @@ if(pipResizeEl && pipEl){
   });
   pipResizeEl.addEventListener("contextmenu",(e)=>{ e.preventDefault(); e.stopPropagation(); });
 }
+
+// 攝影機小視窗拖動：拖標題列移動位置，存 localStorage，不超出畫面
+// 與 ROI 拖曳（canvas）/縮放（左上角把手）分開：標題列事件 stopPropagation
+const pipDragEl = document.getElementById("pipDrag");
+const PIP_POS_KEY = "no2-demo-camera-pos";
+function clampPipPos(x, y){
+  const r = pipEl.getBoundingClientRect();
+  const maxX = Math.max(0, window.innerWidth - r.width);
+  const maxY = Math.max(0, window.innerHeight - r.height);
+  return { x: Math.round(Math.max(0, Math.min(maxX, x))), y: Math.round(Math.max(0, Math.min(maxY, y))) };
+}
+function applyPipPos(x, y, save){
+  if(!pipEl) return null;
+  const pos = clampPipPos(x, y);
+  pipEl.style.setProperty("left", pos.x + "px", "important");
+  pipEl.style.setProperty("top", pos.y + "px", "important");
+  pipEl.style.setProperty("right", "auto", "important");
+  pipEl.style.setProperty("bottom", "auto", "important");
+  if(save){ try{ localStorage.setItem(PIP_POS_KEY, JSON.stringify(pos)); }catch(e){} }
+  return pos;
+}
+function resetPipPos(){
+  if(!pipEl) return;
+  ["left","top","right","bottom"].forEach(k=>pipEl.style.removeProperty(k));
+  try{ localStorage.removeItem(PIP_POS_KEY); }catch(e){}
+}
+try{
+  const savedPos = JSON.parse(localStorage.getItem(PIP_POS_KEY) || "null");
+  if(savedPos && isFinite(savedPos.x) && isFinite(savedPos.y)) applyPipPos(savedPos.x, savedPos.y, false);
+}catch(e){}
+if(pipDragEl && pipEl){
+  let pipDrag = null; // {offsetX, offsetY}
+  pipDragEl.addEventListener("pointerdown",(e)=>{
+    if(e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation(); // 不觸發 ROI 拖曳
+    const r = pipEl.getBoundingClientRect();
+    pipDrag = { offsetX: e.clientX - r.left, offsetY: e.clientY - r.top };
+    pipDragEl.setPointerCapture && e.pointerId !== undefined && pipDragEl.setPointerCapture(e.pointerId);
+    document.body.classList.add("pip-dragging");
+  });
+  pipDragEl.addEventListener("pointermove",(e)=>{
+    if(!pipDrag) return;
+    e.preventDefault(); e.stopPropagation();
+    applyPipPos(e.clientX - pipDrag.offsetX, e.clientY - pipDrag.offsetY, false);
+  });
+  const endPipDrag = (e)=>{
+    if(!pipDrag) return;
+    pipDrag = null;
+    document.body.classList.remove("pip-dragging");
+    const r = pipEl.getBoundingClientRect();
+    const pos = applyPipPos(r.left, r.top, true);
+    logBanner.textContent = `攝影機視窗已移動到 (${pos.x}, ${pos.y}) 並存檔（localStorage），ROI 位置不變。`;
+  };
+  pipDragEl.addEventListener("pointerup", endPipDrag);
+  pipDragEl.addEventListener("pointercancel", endPipDrag);
+  pipDragEl.addEventListener("dblclick",(e)=>{
+    e.preventDefault(); e.stopPropagation();
+    resetPipPos();
+    logBanner.textContent = "攝影機視窗已回到右下角預設位置。";
+  });
+  pipDragEl.addEventListener("contextmenu",(e)=>{ e.preventDefault(); e.stopPropagation(); });
+}
 window.addEventListener("resize",()=>{
   // 視窗變小導致 PiP 超出畫面時夾回範圍（不覆寫使用者存的大小偏好以外的邏輯）
   if(pipEl && pipEl.style.getPropertyValue("--pip-w"))
     applyPipWidth(parseFloat(pipEl.style.getPropertyValue("--pip-w")), false);
+  if(pipEl && pipEl.style.getPropertyValue("left")){
+    const r = pipEl.getBoundingClientRect();
+    applyPipPos(r.left, r.top, false); // 夾回畫面內，不覆寫存檔偏好
+  }
 });
 let hands = null;
 try {
