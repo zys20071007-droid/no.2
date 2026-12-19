@@ -30,6 +30,8 @@ let scrollOffset = 0;
 let pointHistory = [];
 let pinchWasActive = false;
 let pointDy = 0;
+let smoothIndex = null;
+let pointRearm = null; // {anchorY, startY, dir, stillSince, minY, maxY}
 let lastCommand = "—";
 let lastCommandTime = 0;
 let focusIndex = 0;
@@ -137,18 +139,53 @@ function detectSwipe(palmX, now) {
   return null;
 }
 
-const POINT_SCROLL_DY = 45; // 原 90px 太大，ROI 高才 420px
-function detectPointScroll(indexY, now) {
-  pointHistory.push({ y: indexY, t: now });
+const POINT_SCROLL_DY = 65; // 中間值：45 太易誤觸、90 太難觸發
+const POINT_DEADZONE = 6; // 每步位移小於此視為抖動，不計方向
+const POINT_REARM_STILL_MS = 300;
+const POINT_REARM_RETURN_PX = 30;
+function detectPointScroll(indexX, indexY, now) {
+  // 指尖座標平滑（EMA），降低偵測抖動造成的假位移
+  if (!smoothIndex) smoothIndex = { x: indexX, y: indexY };
+  else {
+    smoothIndex.x += (indexX - smoothIndex.x) * 0.45;
+    smoothIndex.y += (indexY - smoothIndex.y) * 0.45;
+  }
+  const sx = smoothIndex.x, sy = smoothIndex.y;
+  // 觸發後需回中（往反方向回移）或停頓，才允許再次觸發
+  if (pointRearm) {
+    const returned = (sy - pointRearm.anchorY) * -pointRearm.dir >= POINT_REARM_RETURN_PX;
+    if (Math.abs(sy - pointRearm.lastY) <= POINT_DEADZONE) {
+      if (!pointRearm.stillSince) pointRearm.stillSince = now;
+    } else pointRearm.stillSince = 0;
+    pointRearm.lastY = sy;
+    const paused = pointRearm.stillSince && now - pointRearm.stillSince >= POINT_REARM_STILL_MS;
+    if (!returned && !paused) { pointDy = 0; pointHistory = [{ x: sx, y: sy, t: now }]; return null; }
+    pointRearm = null;
+    pointHistory = [{ x: sx, y: sy, t: now }];
+    return null;
+  }
+  pointHistory.push({ x: sx, y: sy, t: now });
   pointHistory = pointHistory.filter((item) => now - item.t <= 600);
-  if (pointHistory.length < 3) { pointDy = 0; return null; }
-  const dy = indexY - pointHistory[0].y;
+  if (pointHistory.length < 4) { pointDy = 0; return null; }
+  const first = pointHistory[0];
+  const dy = sy - first.y;
+  const dx = sx - first.x;
   pointDy = dy;
-  if (Math.abs(dy) > POINT_SCROLL_DY) {
-    // 保留最後一點當種子，持續上下移可連續觸發，不用重新累積
-    pointHistory = [{ y: indexY, t: now }];
+  // 方向一致性：有效步數中至少 75%（且至少 3 步）同方向
+  let same = 0, opposite = 0;
+  for (let i = 1; i < pointHistory.length; i++) {
+    const step = pointHistory[i].y - pointHistory[i - 1].y;
+    if (Math.abs(step) <= POINT_DEADZONE) continue;
+    if (Math.sign(step) === Math.sign(dy)) same++; else opposite++;
+  }
+  const consistent = same >= 3 && same >= (same + opposite) * 0.75;
+  // 垂直位移須大於水平 2 倍，避免斜移/左右移誤觸
+  if (Math.abs(dy) >= POINT_SCROLL_DY && Math.abs(dy) > Math.abs(dx) * 2 && consistent) {
+    const dir = dy > 0 ? 1 : -1;
+    pointRearm = { anchorY: sy, lastY: sy, dir, stillSince: 0 };
+    pointHistory = [{ x: sx, y: sy, t: now }];
     pointDy = 0;
-    return dy > 0 ? "POINT_SCROLL_DOWN" : "POINT_SCROLL_UP";
+    return dir > 0 ? "POINT_SCROLL_DOWN" : "POINT_SCROLL_UP";
   }
   return null;
 }
@@ -211,6 +248,7 @@ hands.onResults((results) => {
           palmX,
           palmY,
           gesture: classifyStaticGesture(lms),
+          indexX: lms[8].x * canvas.width,
           indexY: lms[8].y * canvas.height,
           indexExtended: fingerExtended(lms, 8, 6),
         });
@@ -260,11 +298,11 @@ hands.onResults((results) => {
         !["PINCH", "FIST", "OPEN_PALM"].includes(primary.gesture);
       if (primary.gesture === "PINCH" && !pinchWasActive) dynamicEvent = "PINCH";
       else if (pointCandidate) {
-        dynamicEvent = detectPointScroll(primary.indexY, now);
+        dynamicEvent = detectPointScroll(primary.indexX, primary.indexY, now);
         if (Math.abs(pointDy) > 8) lastActiveTime = now; // 有在動就不逾時退出
       } else {
         pointDy = 0;
-        if (["FIST", "OPEN_PALM"].includes(primary.gesture)) pointHistory = [];
+        if (["FIST", "OPEN_PALM"].includes(primary.gesture)) { pointHistory = []; smoothIndex = null; pointRearm = null; }
         dynamicEvent = detectSwipe(primary.palmX, now);
       }
       if (dynamicEvent === "POINT_SCROLL_DOWN") scrollOffset += 240;
@@ -300,8 +338,8 @@ hands.onResults((results) => {
         triggerCount += 1;
         countLabel.textContent = String(triggerCount);
         state = "COOLDOWN";
-        // 食指捲動冷卻縮短，連續捲才順；其他指令維持 800ms 防連發
-        cooldownEndTime = now + (cmd.startsWith("POINT_SCROLL") ? 350 : COOLDOWN_MS);
+        // 食指捲動冷卻 500ms 防誤觸連發；其他指令維持 800ms
+        cooldownEndTime = now + (cmd.startsWith("POINT_SCROLL") ? 500 : COOLDOWN_MS);
         lastActiveTime = now;
         lastCommand = cmd;
         lastCommandTime = now;
@@ -399,7 +437,7 @@ btnReset.addEventListener("click", () => {
   triggerCount = 0;
   palmHistory = [];
   prevTwoHandsDist = null;
-  zoomScale = 1.0; scrollOffset = 0; confirmCount = 0; selectCard(0); const _z=document.getElementById("zoomContent"); if(_z)_z.style.transform="scale(1)"; const _cl=document.getElementById("confirmLabel"); if(_cl)_cl.textContent="0"; demoCards().forEach(c=>c.classList.remove("confirmed")); pointHistory = []; pinchWasActive = false;
+  zoomScale = 1.0; scrollOffset = 0; confirmCount = 0; selectCard(0); const _z=document.getElementById("zoomContent"); if(_z)_z.style.transform="scale(1)"; const _cl=document.getElementById("confirmLabel"); if(_cl)_cl.textContent="0"; demoCards().forEach(c=>c.classList.remove("confirmed")); pointHistory = []; smoothIndex = null; pointRearm = null; pinchWasActive = false;
   stateLabel.textContent = "IDLE";
   gestureLabel.textContent = "NONE";
   countLabel.textContent = "0";
