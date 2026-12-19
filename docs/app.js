@@ -93,6 +93,13 @@ const ARM_HOLD_MS = 600;
 const COOLDOWN_MS = 800;
 const IDLE_TIMEOUT_MS = 6000;
 
+const STATE_COLOR = {
+  IDLE: "#9ca3af",
+  ARMING: "#facc15",
+  ACTIVE: "#22c55e",
+  COOLDOWN: "#38bdf8",
+};
+
 // ROI 可調整（攝影機小視訊上操作）：正規化座標存 localStorage，換顯示尺寸不跑位
 const ROI_DEFAULT = { type: "rect", rect: { x: 0.25, y: 120/720, w: 0.5, h: 480/720 }, polygon: [] };
 let roiData = loadRoi();
@@ -225,22 +232,23 @@ window.addEventListener("keydown",(e)=>{
   else if(e.key==="Enter" && roiMode==="polygon") confirmPolygon();
 });
 drawRoiOnly();
-const STATE_COLOR = {
-  IDLE: "#9ca3af",
-  ARMING: "#facc15",
-  ACTIVE: "#22c55e",
-  COOLDOWN: "#38bdf8",
-};
-
-const hands = new Hands({
-  locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}`,
-});
-hands.setOptions({
-  maxNumHands: 2,
-  modelComplexity: 1,
-  minDetectionConfidence: 0.55,
-  minTrackingConfidence: 0.5,
-});
+let hands = null;
+try {
+  if (typeof Hands === "undefined") throw new Error("MediaPipe Hands 未載入（CDN 連線失敗），請重新整理頁面。");
+  hands = new Hands({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}`,
+  });
+  hands.setOptions({
+    maxNumHands: 2,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.55,
+    minTrackingConfidence: 0.5,
+  });
+} catch (err) {
+  hands = null;
+  logBanner.textContent = `手部辨識模型載入失敗：${err.message} ROI 仍可調整，鏡頭無法啟動辨識。`;
+  console.error(err);
+}
 
 function fingerExtended(lms, tip, pip) {
   // 伸直判定放寬：指尖比 PIP 關節離手腕遠，或指尖明顯高於 PIP 都算，
@@ -353,7 +361,7 @@ function handleTwoHand(handsInRoi, now){
 let prevFrameTime = performance.now();
 let smoothFps = 0;
 
-hands.onResults((results) => {
+if (hands) hands.onResults((results) => {
   const now = performance.now();
   const dt = now - prevFrameTime;
   if (dt > 0) {
@@ -560,6 +568,7 @@ async function processLoop() {
   if (video.readyState >= 2 && !isProcessing) {
     isProcessing = true;
     try {
+      if (!hands) throw new Error("手部辨識模型未載入，請重新整理頁面。");
       await hands.send({ image: video });
     } catch (err) {
       logBanner.textContent = `模型推論異常：${err.message}`;
@@ -571,6 +580,8 @@ async function processLoop() {
 }
 
 async function startCamera() {
+  if (!hands) { logBanner.textContent = "手部辨識模型未載入（CDN 連線失敗），無法開啟鏡頭辨識，請重新整理頁面。"; return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { logBanner.textContent = "此瀏覽器不支援攝影機（需 HTTPS 與 getUserMedia），無法開啟鏡頭。"; return; }
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       video: { width: 960, height: 540, facingMode: "user" },
@@ -583,7 +594,7 @@ async function startCamera() {
     logBanner.textContent = "雙手辨識模型已啟動，請將單手或雙手伸入框內測試。";
     processLoop();
   } catch (err) {
-    logBanner.textContent = `無法開啟攝影機：${err.message}`;
+    logBanner.textContent = `無法開啟攝影機：${err.name ? err.name + "：" : ""}${err.message}（請確認已允許攝影機權限、沒有其他程式占用鏡頭）`;
   }
 }
 
