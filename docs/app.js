@@ -29,6 +29,9 @@ let zoomScale = 1.0;
 let scrollOffset = 0;
 let pointHistory = [];
 let pinchWasActive = false;
+let pointDy = 0;
+let lastCommand = "—";
+let lastCommandTime = 0;
 let focusIndex = 0;
 let confirmCount = 0;
 const demoCards = () => Array.from(document.querySelectorAll(".demo-card"));
@@ -53,7 +56,7 @@ function applyWebCommand(cmd) {
   else if (cmd === "SWIPE_LEFT") selectCard(focusIndex - 1);
   else if (cmd === "POINT_SCROLL_DOWN" || cmd === "POINT_SCROLL_UP") {
     const box = document.getElementById("scrollBox");
-    const dy = cmd.endsWith("DOWN") ? 160 : -160;
+    const dy = cmd.endsWith("DOWN") ? 240 : -240;
     if (box) box.scrollBy({ top: dy, behavior: "smooth" });
     window.scrollBy({ top: dy / 2, behavior: "smooth" });
   } else if (cmd === "TWO_HAND_SPREAD" || cmd === "TWO_HAND_CLOSE") {
@@ -90,17 +93,27 @@ hands.setOptions({
   minTrackingConfidence: 0.5,
 });
 
+function fingerExtended(lms, tip, pip) {
+  // 伸直判定放寬：指尖比 PIP 關節離手腕遠，或指尖明顯高於 PIP 都算，
+  // 手稍微傾斜、指向上下移動時不再整幀失效。
+  const dTip = Math.hypot(lms[tip].x - lms[0].x, lms[tip].y - lms[0].y);
+  const dPip = Math.hypot(lms[pip].x - lms[0].x, lms[pip].y - lms[0].y) || 0.001;
+  return dTip > dPip * 1.12 || lms[tip].y < lms[pip].y - 0.02;
+}
 function classifyStaticGesture(lms) {
-  const indexUp = lms[8].y < lms[6].y;
-  const middleUp = lms[12].y < lms[10].y;
-  const ringUp = lms[16].y < lms[14].y;
-  const pinkyUp = lms[20].y < lms[18].y;
+  const indexUp = fingerExtended(lms, 8, 6);
+  const middleUp = fingerExtended(lms, 12, 10);
+  const ringUp = fingerExtended(lms, 16, 14);
+  const pinkyUp = fingerExtended(lms, 20, 18);
   const upCount = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
+  const otherUp = [middleUp, ringUp, pinkyUp].filter(Boolean).length;
 
   const palmScale = Math.hypot(lms[9].x - lms[0].x, lms[9].y - lms[0].y) || 0.001;
   const pinchDist = Math.hypot(lms[4].x - lms[8].x, lms[4].y - lms[8].y) / palmScale;
+  // POINT 優先於 PINCH：食指伸直、其餘至多一指微翹就算，
+  // 避免拇指靠近食指時被捏合搶走。
+  if (indexUp && otherUp <= 1 && upCount < 4) return "POINT";
   if (pinchDist < 0.35 && middleUp && ringUp) return "PINCH";
-  if (indexUp && !middleUp && !ringUp && !pinkyUp) return "POINT";
   if (upCount >= 4) return "OPEN_PALM";
   if (upCount === 0) return "FIST";
   if (indexUp && middleUp && !ringUp && !pinkyUp) return "PEACE";
@@ -124,13 +137,19 @@ function detectSwipe(palmX, now) {
   return null;
 }
 
+const POINT_SCROLL_DY = 45; // 原 90px 太大，ROI 高才 420px
 function detectPointScroll(indexY, now) {
   pointHistory.push({ y: indexY, t: now });
-  pointHistory = pointHistory.filter((item) => now - item.t <= 350);
-  if (pointHistory.length < 4) return null;
+  pointHistory = pointHistory.filter((item) => now - item.t <= 600);
+  if (pointHistory.length < 3) { pointDy = 0; return null; }
   const dy = indexY - pointHistory[0].y;
-  if (dy > 90) { pointHistory = []; return "POINT_SCROLL_DOWN"; }
-  if (dy < -90) { pointHistory = []; return "POINT_SCROLL_UP"; }
+  pointDy = dy;
+  if (Math.abs(dy) > POINT_SCROLL_DY) {
+    // 保留最後一點當種子，持續上下移可連續觸發，不用重新累積
+    pointHistory = [{ y: indexY, t: now }];
+    pointDy = 0;
+    return dy > 0 ? "POINT_SCROLL_DOWN" : "POINT_SCROLL_UP";
+  }
   return null;
 }
 
@@ -193,6 +212,7 @@ hands.onResults((results) => {
           palmY,
           gesture: classifyStaticGesture(lms),
           indexY: lms[8].y * canvas.height,
+          indexExtended: fingerExtended(lms, 8, 6),
         });
       }
     }
@@ -233,11 +253,22 @@ hands.onResults((results) => {
         : `${primary.side}: ${primary.gesture}`;
 
     if (state === "ACTIVE" && !dynamicEvent && inRoiHands.length === 1) {
+      // 食指候選：分類偶爾跳 OTHER/PEACE 時，只要食指還伸直就繼續累積位移，
+      // 不因一兩幀誤判就斷掉；PINCH/FIST/OPEN_PALM 才不算。
+      const pointCandidate =
+        primary.indexExtended &&
+        !["PINCH", "FIST", "OPEN_PALM"].includes(primary.gesture);
       if (primary.gesture === "PINCH" && !pinchWasActive) dynamicEvent = "PINCH";
-      else if (primary.gesture === "POINT") dynamicEvent = detectPointScroll(primary.indexY, now);
-      else dynamicEvent = detectSwipe(primary.palmX, now);
-      if (dynamicEvent === "POINT_SCROLL_DOWN") scrollOffset += 120;
-      if (dynamicEvent === "POINT_SCROLL_UP") scrollOffset -= 120;
+      else if (pointCandidate) {
+        dynamicEvent = detectPointScroll(primary.indexY, now);
+        if (Math.abs(pointDy) > 8) lastActiveTime = now; // 有在動就不逾時退出
+      } else {
+        pointDy = 0;
+        if (["FIST", "OPEN_PALM"].includes(primary.gesture)) pointHistory = [];
+        dynamicEvent = detectSwipe(primary.palmX, now);
+      }
+      if (dynamicEvent === "POINT_SCROLL_DOWN") scrollOffset += 240;
+      if (dynamicEvent === "POINT_SCROLL_UP") scrollOffset -= 240;
       if (dynamicEvent && dynamicEvent.startsWith("SWIPE")) scrollOffset += dynamicEvent.endsWith("RIGHT") ? 80 : -80;
     }
     pinchWasActive = inRoiHands.some((h) => h.gesture === "PINCH");
@@ -269,7 +300,11 @@ hands.onResults((results) => {
         triggerCount += 1;
         countLabel.textContent = String(triggerCount);
         state = "COOLDOWN";
-        cooldownEndTime = now + COOLDOWN_MS;
+        // 食指捲動冷卻縮短，連續捲才順；其他指令維持 800ms 防連發
+        cooldownEndTime = now + (cmd.startsWith("POINT_SCROLL") ? 350 : COOLDOWN_MS);
+        lastActiveTime = now;
+        lastCommand = cmd;
+        lastCommandTime = now;
         applyWebCommand(cmd);
         logBanner.textContent = `成功觸發指令：【${cmd}】（累計 ${triggerCount} 次）已操作網頁示範區`;
       }
@@ -283,9 +318,15 @@ hands.onResults((results) => {
   }
 
   stateLabel.textContent = state;
-  gestureLabel.textContent = dynamicEvent || displayGesture;
+  gestureLabel.textContent =
+    dynamicEvent ||
+    (state === "ACTIVE" && Math.abs(pointDy) > 4
+      ? `${displayGesture} · 捲動位移 ${Math.round(pointDy)}/${POINT_SCROLL_DY}px`
+      : displayGesture);
 
-  if (commandLabel) commandLabel.textContent = dynamicEvent || "—";
+  if (commandLabel)
+    commandLabel.textContent =
+      dynamicEvent || (now - lastCommandTime < 2000 ? lastCommand : "—");
   if (zoomLabel) zoomLabel.textContent = zoomScale.toFixed(2) + "x";
   if (scrollLabel) scrollLabel.textContent = String(scrollOffset);
   // 縮放示意框與捲動條
