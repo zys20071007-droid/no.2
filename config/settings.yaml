@@ -28,3 +28,14 @@ fsm:
   cooldown_sec: 0.75
   idle_timeout_sec: 6.0
   missing_frame_tolerance: 6
+# Demo-identical gestures (docs/app.js): action isolation, two modes.
+demo_gestures:
+  modifier_hold_sec: 0.25   # left switch hold to turn a mode ON
+  switch_grace_sec: 0.35    # brief switch loss tolerated
+  card_switch_px: 110.0     # right palm accumulated px (960px reference)
+  ema: 0.28
+  deadzone_px: 2.5
+  card_pause_sec: 0.60
+  pinch_cooldown_sec: 0.80
+  scroll_px_per_tick: 20.0  # demo scroll px per system wheel tick
+  zoom_step_ratio: 1.10     # both-OK distance ratio per Ctrl +/- step

@@ -72,6 +72,14 @@ def validate_settings(cfg):
     for k in ("arming_hold_sec", "cooldown_sec", "idle_timeout_sec"):
         _num(fsm, k, "fsm", 0.0, 60.0)
     _num(fsm, "missing_frame_tolerance", "fsm", 0, integer=True)
+    demo = _section(cfg, "demo_gestures")
+    for k in ("modifier_hold_sec", "switch_grace_sec", "card_pause_sec",
+              "pinch_cooldown_sec"):
+        _num(demo, k, "demo_gestures", 0.0, 60.0)
+    for k in ("card_switch_px", "deadzone_px", "scroll_px_per_tick"):
+        _num(demo, k, "demo_gestures", 0.0, 10000.0)
+    _num(demo, "ema", "demo_gestures", 0.0, 1.0)
+    _num(demo, "zoom_step_ratio", "demo_gestures", 1.0, 10.0)
     return cfg
 
 def validate_gestures(cfg):
