@@ -23,17 +23,12 @@ let triggerCount = 0;
 let armStartTime = 0;
 let cooldownEndTime = 0;
 let lastActiveTime = 0;
-let palmHistory = [];
 let prevTwoHandsDist = null;
 let smoothOkDist = null;    // 雙手 OK 距離 EMA
 let okZoomActive = false;   // 雙手 OK 縮放進行中
 let zoomScale = 1.0;
 let scrollOffset = 0;
-let pointHistory = [];
 let pinchWasActive = false;
-let pointDy = 0;
-let smoothIndex = null;
-let pointRearm = null; // {anchorY, startY, dir, stillSince, minY, maxY}
 let lastCommand = "—";
 let lastCommandTime = 0;
 let modifierSince = 0;      // 左手 OPEN_PALM 持續起始
@@ -133,7 +128,7 @@ function classifyStaticGesture(lms) {
   // 避免拇指靠近食指時被捏合搶走。
   if (indexUp && otherUp <= 1 && upCount < 4) return "POINT";
   // OK：拇指與食指成圈（距離近、食指彎曲不伸直），中/無名/小指伸直。
-  // 須在 PINCH 之前判，否則會被捏合吃掉；單手 OK 仍當捏合確認（見下方）。
+  // 須在 PINCH 之前判，否則會被捏合吃掉；OK 只負責移動/縮放，永不當捏合確認。
   if (pinchDist < 0.35 && !indexUp && middleUp && ringUp && pinkyUp) return "OK";
   if (pinchDist < 0.35 && middleUp && ringUp) return "PINCH";
   if (upCount >= 4) return "OPEN_PALM";
@@ -141,75 +136,6 @@ function classifyStaticGesture(lms) {
   if (indexUp && middleUp && !ringUp && !pinkyUp) return "PEACE";
   return "OTHER";
 }
-
-function detectSwipe(palmX, now) {
-  palmHistory.push({ x: palmX, t: now });
-  palmHistory = palmHistory.filter((item) => now - item.t <= 350);
-  if (palmHistory.length < 4) return null;
-
-  const dx = palmX - palmHistory[0].x;
-  if (dx > 130) {
-    palmHistory = [];
-    return "SWIPE_RIGHT";
-  }
-  if (dx < -130) {
-    palmHistory = [];
-    return "SWIPE_LEFT";
-  }
-  return null;
-}
-
-const POINT_SCROLL_DY = 65; // 中間值：45 太易誤觸、90 太難觸發
-const POINT_DEADZONE = 6; // 每步位移小於此視為抖動，不計方向
-const POINT_REARM_STILL_MS = 300;
-const POINT_REARM_RETURN_PX = 30;
-function detectPointScroll(indexX, indexY, now) {
-  // 指尖座標平滑（EMA），降低偵測抖動造成的假位移
-  if (!smoothIndex) smoothIndex = { x: indexX, y: indexY };
-  else {
-    smoothIndex.x += (indexX - smoothIndex.x) * 0.45;
-    smoothIndex.y += (indexY - smoothIndex.y) * 0.45;
-  }
-  const sx = smoothIndex.x, sy = smoothIndex.y;
-  // 觸發後需回中（往反方向回移）或停頓，才允許再次觸發
-  if (pointRearm) {
-    const returned = (sy - pointRearm.anchorY) * -pointRearm.dir >= POINT_REARM_RETURN_PX;
-    if (Math.abs(sy - pointRearm.lastY) <= POINT_DEADZONE) {
-      if (!pointRearm.stillSince) pointRearm.stillSince = now;
-    } else pointRearm.stillSince = 0;
-    pointRearm.lastY = sy;
-    const paused = pointRearm.stillSince && now - pointRearm.stillSince >= POINT_REARM_STILL_MS;
-    if (!returned && !paused) { pointDy = 0; pointHistory = [{ x: sx, y: sy, t: now }]; return null; }
-    pointRearm = null;
-    pointHistory = [{ x: sx, y: sy, t: now }];
-    return null;
-  }
-  pointHistory.push({ x: sx, y: sy, t: now });
-  pointHistory = pointHistory.filter((item) => now - item.t <= 600);
-  if (pointHistory.length < 4) { pointDy = 0; return null; }
-  const first = pointHistory[0];
-  const dy = sy - first.y;
-  const dx = sx - first.x;
-  pointDy = dy;
-  // 方向一致性：有效步數中至少 75%（且至少 3 步）同方向
-  let same = 0, opposite = 0;
-  for (let i = 1; i < pointHistory.length; i++) {
-    const step = pointHistory[i].y - pointHistory[i - 1].y;
-    if (Math.abs(step) <= POINT_DEADZONE) continue;
-    if (Math.sign(step) === Math.sign(dy)) same++; else opposite++;
-  }
-  const consistent = same >= 3 && same >= (same + opposite) * 0.75;
-  // 垂直位移須大於水平 2 倍，避免斜移/左右移誤觸
-  if (Math.abs(dy) >= POINT_SCROLL_DY && Math.abs(dy) > Math.abs(dx) * 2 && consistent) {
-    const dir = dy > 0 ? 1 : -1;
-    pointRearm = { anchorY: sy, lastY: sy, dir, stillSince: 0 };
-    pointHistory = [{ x: sx, y: sy, t: now }];
-    pointDy = 0;
-    return dir > 0 ? "POINT_SCROLL_DOWN" : "POINT_SCROLL_UP";
-  }
-  return null;
-}
-
 
 function resetTwoHandAnchor(){ smoothRightPalm=null; prevRightPalm=null; horizAccum=0; lastDelta={x:0,y:0}; rightOkMoving=false; }
 // 雙手連續控制：左手 OPEN_PALM=開關，右手比 OK 時其位移連續映射（非單次觸發）；右手非 OK 不移動
@@ -327,7 +253,6 @@ hands.onResults((results) => {
 
   if (inRoiHands.length === 0) {
     state = "IDLE";
-    palmHistory = [];
     prevTwoHandsDist = null;
     smoothOkDist = null;
     okZoomActive = false;
@@ -378,13 +303,15 @@ hands.onResults((results) => {
         ? `2 HANDS (${inRoiHands[0].gesture} + ${inRoiHands[1].gesture})`
         : `${primary.side}: ${primary.gesture}`;
 
-    if (state === "ACTIVE" && !dynamicEvent && inRoiHands.length === 1) {
-      // 食指候選：分類偶爾跳 OTHER/PEACE 時，只要食指還伸直就繼續累積位移，
-      // 不因一兩幀誤判就斷掉；PINCH/FIST/OPEN_PALM 才不算。
-      // 單手只保留捏合確認；滑動/捲動改雙手連續控制（左手開關+右手位移）
-      if ((primary.gesture === "PINCH" || primary.gesture === "OK") && !pinchWasActive) dynamicEvent = "PINCH";
+    // 指令分工（互不搶）：左手張掌=開關；右手 OK=移動（左右累積切卡/上下捲動）；
+    // 右手 PINCH=確認（雙手模式或單手皆可）；雙手 OK=縮放；其餘右手動作（POINT/PEACE/OTHER）不觸發指令。
+    // OK 永不當捏合，避免移動/縮放被確認搶走。
+    if (state === "ACTIVE" && !dynamicEvent && !bothOk) {
+      const rightHand = inRoiHands.find((h) => h.side === "Right");
+      const pinchHand = modifierOn ? rightHand : (inRoiHands.length === 1 ? primary : null);
+      if (pinchHand && pinchHand.gesture === "PINCH" && !pinchWasActive) dynamicEvent = "PINCH";
     }
-    pinchWasActive = inRoiHands.some((h) => h.gesture === "PINCH" || h.gesture === "OK");
+    pinchWasActive = inRoiHands.some((h) => h.gesture === "PINCH");
 
     if (state === "IDLE") {
       if (inRoiHands.some((h) => h.gesture === "OPEN_PALM")) {
@@ -398,8 +325,7 @@ hands.onResults((results) => {
       } else if (now - armStartTime >= ARM_HOLD_MS) {
         state = "ACTIVE";
         lastActiveTime = now;
-        palmHistory = [];
-        logBanner.textContent = "已進入操作模式！左手張掌當開關、右手比 OK 上下連續捲動、左右累積切卡（右手非 OK 不移動）；單手捏合確認，雙手都比 OK 拉開/靠攏縮放，左手握拳/放下停止。";
+            logBanner.textContent = "已進入操作模式！左手張掌當開關、右手比 OK 上下連續捲動、左右累積切卡（右手非 OK 不移動）；右手捏合確認（OK 不確認），雙手都比 OK 拉開/靠攏縮放，左手握拳/放下停止。";
       }
     } else if (state === "ACTIVE") {
       if (!modifierOn && inRoiHands.some((h) => h.gesture === "FIST")) {
@@ -408,13 +334,15 @@ hands.onResults((results) => {
       } else if (now - lastActiveTime > IDLE_TIMEOUT_MS) {
         state = "IDLE";
         logBanner.textContent = "操作逾時，已自動退回待機 (IDLE)。";
-      } else if (dynamicEvent || primary.gesture === "PEACE") {
-        const cmd = dynamicEvent || primary.gesture;
+      } else if (dynamicEvent) {
+        const cmd = dynamicEvent;
         triggerCount += 1;
         countLabel.textContent = String(triggerCount);
-        state = "COOLDOWN";
-        // 食指捲動冷卻 500ms 防誤觸連發；其他指令維持 800ms
-        cooldownEndTime = now + (cmd.startsWith("SWIPE") ? 350 : COOLDOWN_MS);
+        // 切卡是累積位移連續控制，不進冷卻、不重置錨點；只有捏合確認進冷卻防連發
+        if (!cmd.startsWith("SWIPE")) {
+          state = "COOLDOWN";
+          cooldownEndTime = now + COOLDOWN_MS;
+        }
         lastActiveTime = now;
         lastCommand = cmd;
         lastCommandTime = now;
@@ -425,8 +353,7 @@ hands.onResults((results) => {
       if (now >= cooldownEndTime) {
         state = "ACTIVE";
         lastActiveTime = now;
-        palmHistory = [];
-      }
+          }
     }
   }
 
@@ -510,9 +437,8 @@ btnStop.addEventListener("click", stopCamera);
 btnReset.addEventListener("click", () => {
   state = "IDLE";
   triggerCount = 0;
-  palmHistory = [];
   prevTwoHandsDist = null;
-  zoomScale = 1.0; scrollOffset = 0; confirmCount = 0; selectCard(0); const _z=document.getElementById("zoomContent"); if(_z)_z.style.transform="scale(1)"; const _cl=document.getElementById("confirmLabel"); if(_cl)_cl.textContent="0"; demoCards().forEach(c=>c.classList.remove("confirmed")); pointHistory = []; smoothIndex = null; pointRearm = null; pinchWasActive = false; modifierOn=false; modifierSince=0; resetTwoHandAnchor();
+  zoomScale = 1.0; scrollOffset = 0; confirmCount = 0; selectCard(0); const _z=document.getElementById("zoomContent"); if(_z)_z.style.transform="scale(1)"; const _cl=document.getElementById("confirmLabel"); if(_cl)_cl.textContent="0"; demoCards().forEach(c=>c.classList.remove("confirmed")); pinchWasActive = false; modifierOn=false; modifierSince=0; resetTwoHandAnchor();
   stateLabel.textContent = "IDLE";
   gestureLabel.textContent = "NONE";
   countLabel.textContent = "0";
