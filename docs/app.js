@@ -75,8 +75,8 @@ function applyWebCommand(cmd) {
     if (btn) btn.click();
     const cl = document.getElementById("confirmLabel");
     if (cl) cl.textContent = String(confirmCount);
-  } else if (cmd === "SWIPE_RIGHT") selectCard(focusIndex - 1); // 左右對調：往右移切上一張
-  else if (cmd === "SWIPE_LEFT") selectCard(focusIndex + 1); // 往左移切下一張
+  } else if (cmd === "SWIPE_RIGHT") selectCard(focusIndex + 1); // 往右移切下一張
+  else if (cmd === "SWIPE_LEFT") selectCard(focusIndex - 1); // 往左移切上一張
   else if (cmd === "POINT_SCROLL_DOWN" || cmd === "POINT_SCROLL_UP") {
     const box = document.getElementById("scrollBox");
     const dy = cmd.endsWith("DOWN") ? 160 : -160;
@@ -357,7 +357,7 @@ hands.onResults((results) => {
       } else if (now - armStartTime >= ARM_HOLD_MS) {
         state = "ACTIVE";
         lastActiveTime = now;
-            logBanner.textContent = "已進入操作模式！左手比 OK 當開關＋右手張掌移動：左右移累積滿 110px 切卡（往右切上一張、往左切下一張，不用甩）、上下移捲動；右手捏合確認，雙手都比 OK 拉開/靠攏縮放，左手握拳/放下停止。";
+            logBanner.textContent = "已進入操作模式！左手比 OK 當開關＋右手張掌移動：左右移累積滿 110px 切卡（往右切下一張、往左切上一張，不用甩）、上下移捲動；右手捏合確認，雙手都比 OK 拉開/靠攏縮放，左手握拳/放下停止。";
       }
     } else if (state === "ACTIVE") {
       if (!modifierOn && inRoiHands.some((h) => h.gesture === "FIST")) {
@@ -393,7 +393,7 @@ hands.onResults((results) => {
   gestureLabel.textContent = okZoomActive
     ? `雙手 OK 縮放中 · ${zoomScale.toFixed(2)}x（拉開放大／靠攏縮小）`
     : modifierOn
-    ? rightPalmMoving ? `左手 OK 開關＋右手張掌移動中 · ${axisLock==="H"?"左右鎖定":axisLock==="V"?"上下鎖定":"方向判定中"} · 切卡累積 ${Math.round(horizAccum)}/${CARD_SWITCH_PX}px（往右上一張／往左下一張）` : `移動模式 ON · 右手張掌左右移切卡、上下移捲動`
+    ? rightPalmMoving ? `左手 OK 開關＋右手張掌移動中 · ${axisLock==="H"?"左右鎖定":axisLock==="V"?"上下鎖定":"方向判定中"} · 切卡累積 ${Math.round(horizAccum)}/${CARD_SWITCH_PX}px（往右下一張／往左上一張）` : `移動模式 ON · 右手張掌左右移切卡、上下移捲動`
     : (dynamicEvent || displayGesture);
 
   if (commandLabel)
