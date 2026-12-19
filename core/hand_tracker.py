@@ -1,5 +1,6 @@
 import os
 import time
+import urllib.request
 import cv2
 from core.paths import PROJECT_ROOT, resolve_path
 import mediapipe as mp
@@ -26,12 +27,7 @@ class HandTracker:
     ):
         model_path = str(resolve_path(model_path or PROJECT_ROOT / "models" / "hand_landmarker.task"))
         if not os.path.exists(model_path):
-            raise FileNotFoundError(
-                f"找不到模型檔：{model_path}\n"
-                "請先執行以下指令下載：\n"
-                'New-Item -ItemType Directory -Force -Path "models" | Out-Null; '
-                'Invoke-WebRequest -Uri "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" -OutFile "models\\hand_landmarker.task"'
-            )
+            self._download_model(model_path)
 
         min_detection_confidence=max(0.0,min(1.0,min_detection_confidence))
         min_tracking_confidence=max(0.0,min(1.0,min_tracking_confidence))
@@ -48,6 +44,34 @@ class HandTracker:
         )
         self.landmarker = vision.HandLandmarker.create_from_options(options)
         self._last_ts_ms = 0
+
+    MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/"
+                 "hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task")
+
+    @classmethod
+    def _download_model(cls, model_path):
+        """First run: fetch the model automatically, fail friendly."""
+        print(f"找不到模型檔，正在自動下載到 {model_path} ...")
+        tmp_path = model_path + ".part"
+        try:
+            os.makedirs(os.path.dirname(model_path) or ".", exist_ok=True)
+            urllib.request.urlretrieve(cls.MODEL_URL, tmp_path)
+            if not os.path.exists(tmp_path) or os.path.getsize(tmp_path) == 0:
+                raise OSError("下載到的檔案是空的")
+            os.replace(tmp_path, model_path)
+            print("模型下載完成。")
+        except Exception as exc:
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except OSError:
+                pass
+            raise RuntimeError(
+                f"模型檔下載失敗（{exc}）。\n"
+                "請確認網路後重跑程式會自動再試；或手動下載：\n"
+                f"  {cls.MODEL_URL}\n"
+                f"存到：{model_path}"
+            ) from exc
 
     def detect(self, bgr_crop):
         if bgr_crop is None or bgr_crop.size == 0 or not getattr(self,'landmarker',None):

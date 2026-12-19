@@ -55,6 +55,13 @@ def build_components(cfg_path=SETTINGS_PATH) -> Components:
     cam_cfg = cfg.get("camera") or {}
     roi_cfg = cfg.get("roi") or {}
     demo_cfg = cfg.get("demo_gestures") or {}
+    # Build the tracker first: if the model is missing/unreachable we
+    # fail with a friendly message before creating an empty log file.
+    tracker = HandTracker(
+        max_num_hands=cam_cfg.get("max_num_hands", 2),
+        min_detection_confidence=cam_cfg.get("min_detection_confidence", 0.45),
+        min_tracking_confidence=cam_cfg.get("min_tracking_confidence", 0.15),
+    )
     logger = SessionLogger(log_dir=PROJECT_ROOT / "logs", prefix="hci_run")
     print(f"紀錄檔已建立：{logger.filepath}")
     comp = Components(
@@ -72,11 +79,7 @@ def build_components(cfg_path=SETTINGS_PATH) -> Components:
             reference_size=tuple(roi_cfg.get("reference_size", [1280, 720])),
             config_path=str(resolve_path(cfg_path)),
         ),
-        tracker=HandTracker(
-            max_num_hands=cam_cfg.get("max_num_hands", 2),
-            min_detection_confidence=cam_cfg.get("min_detection_confidence", 0.45),
-            min_tracking_confidence=cam_cfg.get("min_tracking_confidence", 0.15),
-        ),
+        tracker=tracker,
         extractor=FeatureExtractor(),
         controller=DemoGestureController(
             modifier_hold_sec=demo_cfg.get("modifier_hold_sec", 0.25),
@@ -120,22 +123,20 @@ def _collect_candidates(comp, frame, cropped, offset, hands_data):
 def _assign_left_right(candidates, frame_width):
     """Anatomical left/right hands, as in the demo.
 
-    MediaPipe handedness assumes a mirrored (selfie) input; the Python
-    pipeline feeds the raw camera frame, so the label is swapped to get
-    the user's anatomical side (the demo does the same swap for its
-    mirrored display). Unknown labels fall back to image position: the
-    anatomical left hand appears on the right side of a raw frame.
+    CameraWorker flips every frame (cv2.flip(frame, 1)), so inference
+    already runs on a mirrored selfie image and MediaPipe's handedness
+    label is the user's anatomical side -- do NOT swap it. Unknown
+    labels fall back to image position: in the mirrored preview the
+    anatomical left hand appears on the left side of the frame.
     Duplicate sides keep the larger palm (closer to camera).
     """
     left = right = None
     for cand in candidates:
         label = cand.get("handedness")
-        if label == "Right":
-            side = "Left"
-        elif label == "Left":
-            side = "Right"
+        if label in ("Left", "Right"):
+            side = label
         else:
-            side = "Left" if cand["gx"] > frame_width / 2.0 else "Right"
+            side = "Left" if cand["gx"] < frame_width / 2.0 else "Right"
         current = left if side == "Left" else right
         if current is None or cand["feat"].get("palm_scale", 0.0) > current["feat"].get("palm_scale", 0.0):
             if side == "Left":
