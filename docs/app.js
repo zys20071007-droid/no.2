@@ -25,6 +25,8 @@ let cooldownEndTime = 0;
 let lastActiveTime = 0;
 let palmHistory = [];
 let prevTwoHandsDist = null;
+let smoothOkDist = null;    // 雙手 OK 距離 EMA
+let okZoomActive = false;   // 雙手 OK 縮放進行中
 let zoomScale = 1.0;
 let scrollOffset = 0;
 let pointHistory = [];
@@ -129,6 +131,9 @@ function classifyStaticGesture(lms) {
   // POINT 優先於 PINCH：食指伸直、其餘至多一指微翹就算，
   // 避免拇指靠近食指時被捏合搶走。
   if (indexUp && otherUp <= 1 && upCount < 4) return "POINT";
+  // OK：拇指與食指成圈（距離近、食指彎曲不伸直），中/無名/小指伸直。
+  // 須在 PINCH 之前判，否則會被捏合吃掉；單手 OK 仍當捏合確認（見下方）。
+  if (pinchDist < 0.35 && !indexUp && middleUp && ringUp && pinkyUp) return "OK";
   if (pinchDist < 0.35 && middleUp && ringUp) return "PINCH";
   if (upCount >= 4) return "OPEN_PALM";
   if (upCount === 0) return "FIST";
@@ -211,7 +216,7 @@ function handleTwoHand(handsInRoi, now){
   const left = handsInRoi.find(h=>h.side==="Left");
   const right = handsInRoi.find(h=>h.side==="Right");
   const leftOpen = left && left.gesture==="OPEN_PALM";
-  if(left && left.gesture==="FIST"){ modifierOn=false; modifierSince=0; resetTwoHandAnchor(); return "STOP"; }
+  if(left && left.gesture==="FIST"){ modifierOn=false; modifierSince=0; smoothOkDist=null; okZoomActive=false; resetTwoHandAnchor(); return "STOP"; }
   if(leftOpen){
     if(!modifierSince) modifierSince=now;
     if(now-modifierSince>=MODIFIER_HOLD_MS) modifierOn=true;
@@ -306,6 +311,8 @@ hands.onResults((results) => {
           indexX: lms[8].x * canvas.width,
           indexY: lms[8].y * canvas.height,
           indexExtended: fingerExtended(lms, 8, 6),
+          okX: ((lms[4].x + lms[8].x) * 0.5) * canvas.width,
+          okY: ((lms[4].y + lms[8].y) * 0.5) * canvas.height,
         });
       }
     }
@@ -318,27 +325,47 @@ hands.onResults((results) => {
     state = "IDLE";
     palmHistory = [];
     prevTwoHandsDist = null;
+    smoothOkDist = null;
+    okZoomActive = false;
   } else {
-    const twoHandEvent = handleTwoHand(inRoiHands, now);
-    if (twoHandEvent && twoHandEvent !== "STOP") dynamicEvent = twoHandEvent;
-    if (inRoiHands.length === 2 && !modifierOn) {
-      const dx = inRoiHands[0].palmX - inRoiHands[1].palmX;
-      const dy = inRoiHands[0].palmY - inRoiHands[1].palmY;
-      const dist = Math.hypot(dx, dy);
-
-      if (state === "ACTIVE" && prevTwoHandsDist !== null) {
-        const diff = dist - prevTwoHandsDist;
-        if (diff > 35) {
-          dynamicEvent = "TWO_HAND_SPREAD";
-          zoomScale = Math.min(3, zoomScale * 1.15);
-        } else if (diff < -35) {
-          dynamicEvent = "TWO_HAND_CLOSE";
-          zoomScale = Math.max(0.5, zoomScale / 1.15);
+    // 雙手 OK 縮放：兩手都比 OK 才啟用，與左手張掌開關互斥不衝突
+    const bothOk = inRoiHands.length === 2 && inRoiHands.every((h) => h.gesture === "OK");
+    if (bothOk) {
+      // 左手由張掌改比 OK 時立刻關閉雙手捲動模式，避免右手位移誤捲
+      if (modifierOn) { modifierOn = false; modifierSince = 0; resetTwoHandAnchor(); }
+      const dist = Math.hypot(inRoiHands[0].okX - inRoiHands[1].okX,
+                              inRoiHands[0].okY - inRoiHands[1].okY);
+      if (state === "ACTIVE") {
+        lastActiveTime = now; // 縮放中不逾時退出
+        if (smoothOkDist === null) {
+          smoothOkDist = dist;
+          prevTwoHandsDist = dist;
+          if (!okZoomActive) {
+            okZoomActive = true;
+            triggerCount += 1;
+            countLabel.textContent = String(triggerCount);
+            logBanner.textContent = "雙手 OK 縮放中：兩手拉開放大、靠攏縮小，放開任一手停止。";
+          }
+        } else {
+          smoothOkDist += (dist - smoothOkDist) * 0.4; // EMA 防抖
+          const ratio = smoothOkDist / (prevTwoHandsDist || smoothOkDist);
+          if (Math.abs(ratio - 1) > 0.004) { // 死區：微抖不縮放
+            const clamped = Math.max(0.92, Math.min(1.08, ratio)); // 每幀限速
+            zoomScale = Math.max(0.5, Math.min(3, zoomScale * clamped));
+            const z = document.getElementById("zoomContent");
+            if (z) z.style.transform = `scale(${zoomScale})`;
+            lastCommand = ratio > 1 ? "TWO_HAND_SPREAD" : "TWO_HAND_CLOSE";
+            lastCommandTime = now;
+          }
+          prevTwoHandsDist = smoothOkDist;
         }
       }
-      prevTwoHandsDist = dist;
     } else {
+      smoothOkDist = null;
       prevTwoHandsDist = null;
+      okZoomActive = false;
+      const twoHandEvent = handleTwoHand(inRoiHands, now);
+      if (twoHandEvent && twoHandEvent !== "STOP") dynamicEvent = twoHandEvent;
     }
 
     const primary = inRoiHands[0];
@@ -351,9 +378,9 @@ hands.onResults((results) => {
       // 食指候選：分類偶爾跳 OTHER/PEACE 時，只要食指還伸直就繼續累積位移，
       // 不因一兩幀誤判就斷掉；PINCH/FIST/OPEN_PALM 才不算。
       // 單手只保留捏合確認；滑動/捲動改雙手連續控制（左手開關+右手位移）
-      if (primary.gesture === "PINCH" && !pinchWasActive) dynamicEvent = "PINCH";
+      if ((primary.gesture === "PINCH" || primary.gesture === "OK") && !pinchWasActive) dynamicEvent = "PINCH";
     }
-    pinchWasActive = inRoiHands.some((h) => h.gesture === "PINCH");
+    pinchWasActive = inRoiHands.some((h) => h.gesture === "PINCH" || h.gesture === "OK");
 
     if (state === "IDLE") {
       if (inRoiHands.some((h) => h.gesture === "OPEN_PALM")) {
@@ -368,7 +395,7 @@ hands.onResults((results) => {
         state = "ACTIVE";
         lastActiveTime = now;
         palmHistory = [];
-        logBanner.textContent = "已進入操作模式！左手張掌當開關、右手上下連續捲動、左右累積切卡；單手捏合確認，左手握拳/放下停止。";
+        logBanner.textContent = "已進入操作模式！左手張掌當開關、右手上下連續捲動、左右累積切卡；單手捏合確認，雙手比 OK 拉開/靠攏縮放，左手握拳/放下停止。";
       }
     } else if (state === "ACTIVE") {
       if (!modifierOn && inRoiHands.some((h) => h.gesture === "FIST")) {
@@ -400,7 +427,9 @@ hands.onResults((results) => {
   }
 
   stateLabel.textContent = state;
-  gestureLabel.textContent = modifierOn
+  gestureLabel.textContent = okZoomActive
+    ? `雙手 OK 縮放中 · ${zoomScale.toFixed(2)}x（拉開放大／靠攏縮小）`
+    : modifierOn
     ? `雙手模式 ON · 右手位移 dx ${lastDelta.x.toFixed(1)} dy ${lastDelta.y.toFixed(1)} · 切卡累積 ${Math.round(horizAccum)}/${CARD_SWITCH_PX}px`
     : (dynamicEvent || displayGesture);
 
