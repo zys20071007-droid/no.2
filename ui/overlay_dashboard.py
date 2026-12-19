@@ -47,7 +47,7 @@ class OverlayDashboard:
         cv2.rectangle(frame, (0, h - 32), (w, h), (20, 24, 32), -1)
         cv2.putText(
             frame,
-            f"OpenPalm({self.arming_hold_sec:g}s)=Activate | Swipe=Window | Pinch=Play/Pause | PointSwipe=Scroll | TwoHands=Zoom | Fist=Exit | Drag=RectROI [P]Poly+Click+Enter [RightClick/C]ResetROI [Q]Quit",
+            f"Scroll: LeftPalm({self.arming_hold_sec:g}s)+RightOK Up/Down | Card: LeftOK+RightPalm L/R 110px | Pinch=Confirm | TwoOK=Zoom | LeftFist=Stop | Drag=RectROI [P]Poly+Click+Enter [RightClick/C]ResetROI [Q]Quit",
             (14, h - 10),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.48,

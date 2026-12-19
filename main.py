@@ -1,8 +1,17 @@
 """Entry point: assembly (build_components), per-frame processing
 (process_frame), keyboard events (handle_key), drawing (render_frame)
-and the run loop (run_loop) are separate; behaviour is unchanged."""
+and the run loop (run_loop) are separate.
+
+Gesture commands are identical to the web demo (docs/app.js):
+action isolation with two mutually exclusive modes --
+scroll = left palm switch + right OK vertical only;
+card   = left OK switch + right palm horizontal accumulate only;
+both hands OK = zoom; right pinch = confirm; left fist = stop.
+Events keep their existing names, so config/gestures.yaml system
+commands (window switch, wheel, media, Ctrl +/-) are unchanged.
+"""
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import cv2
 import yaml
@@ -11,13 +20,11 @@ from actions.os_executor import OSExecutor
 from benchmark.logger import SessionLogger
 from core.camera_worker import CameraWorker
 from core.config_schema import validate_settings
+from core.demo_gesture_controller import DemoGestureController
 from core.feature_extractor import FeatureExtractor
-from core.hand_identity import HandIdentityTracker
 from core.hand_tracker import HandTracker
-from core.intent_fsm import IntentFSM
 from core.paths import PROJECT_ROOT, resolve_path
 from core.roi_manager import ROIManager
-from core.temporal_analyzer import TemporalAnalyzer
 from ui.overlay_dashboard import OverlayDashboard
 
 WINDOW_NAME = "Vision Intent HCI - Pipeline"
@@ -36,12 +43,10 @@ class Components:
     roi: ROIManager
     tracker: HandTracker
     extractor: FeatureExtractor
-    analyzer: TemporalAnalyzer
-    fsm: IntentFSM
+    controller: DemoGestureController
     executor: OSExecutor
     dashboard: OverlayDashboard
     logger: SessionLogger
-    identity: HandIdentityTracker = field(default_factory=HandIdentityTracker)
     latest_shape: tuple = (720, 1280, 3)
 
 
@@ -49,8 +54,7 @@ def build_components(cfg_path=SETTINGS_PATH) -> Components:
     cfg = load_config(cfg_path)
     cam_cfg = cfg.get("camera") or {}
     roi_cfg = cfg.get("roi") or {}
-    temp_cfg = cfg.get("temporal") or {}
-    fsm_cfg = cfg.get("fsm") or {}
+    demo_cfg = cfg.get("demo_gestures") or {}
     logger = SessionLogger(log_dir=PROJECT_ROOT / "logs", prefix="hci_run")
     print(f"紀錄檔已建立：{logger.filepath}")
     comp = Components(
@@ -74,22 +78,19 @@ def build_components(cfg_path=SETTINGS_PATH) -> Components:
             min_tracking_confidence=cam_cfg.get("min_tracking_confidence", 0.15),
         ),
         extractor=FeatureExtractor(),
-        analyzer=TemporalAnalyzer(
-            hold_frames=temp_cfg.get("hold_frames", 4),
-            frame_step_swipe_factor=temp_cfg.get("frame_step_swipe_factor", 0.15),
-            frame_step_scroll_factor=temp_cfg.get("frame_step_scroll_factor", 0.15),
-            stillness_threshold=temp_cfg.get("stillness_threshold", 0.10),
-            recenter_tolerance=temp_cfg.get("recenter_tolerance", 0.35),
-            lost_frame_grace=temp_cfg.get("lost_frame_grace", 4),
-        ),
-        fsm=IntentFSM(
-            arming_hold_sec=fsm_cfg.get("arming_hold_sec", 0.50),
-            cooldown_sec=fsm_cfg.get("cooldown_sec", 0.75),
-            idle_timeout_sec=fsm_cfg.get("idle_timeout_sec", 6.0),
-            missing_frame_tolerance=fsm_cfg.get("missing_frame_tolerance", 6),
+        controller=DemoGestureController(
+            modifier_hold_sec=demo_cfg.get("modifier_hold_sec", 0.25),
+            switch_grace_sec=demo_cfg.get("switch_grace_sec", 0.35),
+            card_switch_px=demo_cfg.get("card_switch_px", 110.0),
+            ema=demo_cfg.get("ema", 0.28),
+            deadzone_px=demo_cfg.get("deadzone_px", 2.5),
+            card_pause_sec=demo_cfg.get("card_pause_sec", 0.60),
+            pinch_cooldown_sec=demo_cfg.get("pinch_cooldown_sec", 0.80),
+            scroll_px_per_tick=demo_cfg.get("scroll_px_per_tick", 20.0),
+            zoom_step_ratio=demo_cfg.get("zoom_step_ratio", 1.10),
         ),
         executor=OSExecutor(),
-        dashboard=OverlayDashboard(arming_hold_sec=fsm_cfg.get("arming_hold_sec", 0.50)),
+        dashboard=OverlayDashboard(arming_hold_sec=demo_cfg.get("modifier_hold_sec", 0.25)),
         logger=logger,
         latest_shape=(cam_cfg.get("height", 720), cam_cfg.get("width", 1280), 3),
     )
@@ -109,82 +110,112 @@ def _collect_candidates(comp, frame, cropped, offset, hands_data):
         nx, ny = feat["palm_center"]
         gx, gy = comp.roi.to_global_point(nx, ny, cw, ch, offset)
         if comp.roi.is_point_inside(gx, gy):
-            candidates.append({"handedness": handedness, "feat": feat, "gx": gx, "gy": gy})
+            ox, oy = feat.get("ok_center", feat["palm_center"])
+            ok_gx, ok_gy = comp.roi.to_global_point(ox, oy, cw, ch, offset)
+            candidates.append({"handedness": handedness, "feat": feat,
+                               "gx": gx, "gy": gy, "ok_gx": ok_gx, "ok_gy": ok_gy})
     return candidates
 
 
+def _assign_left_right(candidates, frame_width):
+    """Anatomical left/right hands, as in the demo.
+
+    MediaPipe handedness assumes a mirrored (selfie) input; the Python
+    pipeline feeds the raw camera frame, so the label is swapped to get
+    the user's anatomical side (the demo does the same swap for its
+    mirrored display). Unknown labels fall back to image position: the
+    anatomical left hand appears on the right side of a raw frame.
+    Duplicate sides keep the larger palm (closer to camera).
+    """
+    left = right = None
+    for cand in candidates:
+        label = cand.get("handedness")
+        if label == "Right":
+            side = "Left"
+        elif label == "Left":
+            side = "Right"
+        else:
+            side = "Left" if cand["gx"] > frame_width / 2.0 else "Right"
+        current = left if side == "Left" else right
+        if current is None or cand["feat"].get("palm_scale", 0.0) > current["feat"].get("palm_scale", 0.0):
+            if side == "Left":
+                left = cand
+            else:
+                right = cand
+    return left, right
+
+
 def process_frame(comp, frame, capture_ts, fps):
-    """Detection -> identity -> temporal -> FSM -> action -> log. Returns display info."""
+    """Detection -> left/right -> demo gesture controller -> action -> log."""
     comp.latest_shape = frame.shape
-    now = time.perf_counter()
     cropped, offset = comp.roi.crop_for_inference(frame)
     hands_data, results = comp.tracker.detect(cropped)
-
-    hand_in_roi = False
-    static_gesture, dynamic_event = "NONE", None
-    scroll_amount, palm_delta, palm_center = 0.0, (0.0, 0.0), (0.0, 0.0)
-    is_steady = is_recentered = False
-
     candidates = _collect_candidates(comp, frame, cropped, offset, hands_data) if hands_data else []
-    primary, secondary = comp.identity.assign(candidates)
-    if primary is not None:
-        hand_in_roi = True
+    left, right = _assign_left_right(candidates, frame.shape[1])
+    hand_in_roi = bool(candidates)
+    if hand_in_roi:
         comp.tracker.draw_landmarks(frame, results, offset=offset, crop_shape=cropped.shape)
-        cv2.circle(frame, (primary["gx"], primary["gy"]), 7, (0, 0, 255), -1)
-        if secondary is not None:
-            cv2.circle(frame, (secondary["gx"], secondary["gy"]), 7, (255, 100, 0), -1)
-        temp_out = comp.analyzer.update(
-            primary["feat"], now=now,
-            secondary_feat=secondary["feat"] if secondary else None,
-        )
-        static_gesture = temp_out["static_gesture"]
-        dynamic_event = temp_out["dynamic_event"]
-        scroll_amount = temp_out.get("scroll_amount", 0.0)
-        palm_delta = temp_out["palm_delta"]
-        palm_center = temp_out.get("palm_center", primary["feat"]["palm_center"])
-        is_steady = temp_out.get("is_steady", True)
-        is_recentered = temp_out.get("is_recentered", True)
-    else:
-        comp.analyzer.notify_hand_lost()
+        if left is not None:
+            cv2.circle(frame, (left["gx"], left["gy"]), 7, (255, 100, 0), -1)
+            cv2.putText(frame, "Left", (left["gx"] + 10, left["gy"] - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+        if right is not None:
+            cv2.circle(frame, (right["gx"], right["gy"]), 7, (0, 0, 255), -1)
+            cv2.putText(frame, "Right", (right["gx"] + 10, right["gy"] - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
 
+    now = time.perf_counter()
+    # Demo thresholds are in 960px-wide canvas pixels.
+    px_scale = frame.shape[1] / 960.0
+    events, left_g, right_g = comp.controller.update(left, right, now=now, px_scale=px_scale)
     infer_end_ts = time.perf_counter()
-    fsm_out = comp.fsm.step(
-        hand_in_roi=hand_in_roi, static_gesture=static_gesture,
-        dynamic_event=dynamic_event, palm_delta=palm_delta,
-        scroll_amount=scroll_amount, is_steady=is_steady,
-        is_recentered=is_recentered, now=infer_end_ts,
-    )
-    if fsm_out.get("set_anchor") and hand_in_roi:
-        comp.analyzer.set_anchor(palm_center)
 
-    try:
-        intent_name, banner = comp.executor.execute_gesture_event(
-            fsm_out["gesture_event"], scroll_amount=fsm_out.get("scroll_amount", 0.0))
-    except Exception as exc:  # isolate action errors from main loop
-        intent_name, banner = None, f"Action failed: {exc}"
-        print(banner)
-    action_ts = time.perf_counter() if fsm_out["gesture_event"] else None
+    intent_name, banner, last_event = None, None, None
+    for event, scroll_amount in events:
+        last_event = event
+        try:
+            name, msg = comp.executor.execute_gesture_event(event, scroll_amount=scroll_amount)
+        except Exception as exc:  # isolate action errors from main loop
+            name, msg = None, f"Action failed: {exc}"
+            print(msg)
+        if name:
+            intent_name = name
+        if msg:
+            banner = msg
     if banner:
         comp.dashboard.set_banner(banner, now=infer_end_ts)
 
+    mode = comp.controller.moving_mode
+    if comp.controller.zoom_active:
+        gesture_label = "2 HANDS (OK + OK) ZOOM"
+    elif comp.controller.scroll_on:
+        gesture_label = "SCROLL MODE: LeftPalm + RightOK up/down"
+    elif comp.controller.card_on:
+        gesture_label = (f"CARD MODE: LeftOK + RightPalm left/right "
+                         f"{abs(comp.controller.horiz_accum):.0f}/"
+                         f"{comp.controller.card_switch_px:.0f}px")
+    else:
+        parts = [f"{side}: {g}" for side, g in (("Left", left_g), ("Right", right_g)) if g]
+        gesture_label = " + ".join(parts) if parts else "NONE"
+
     comp.logger.log_frame(
         capture_ts=capture_ts, infer_end_ts=infer_end_ts, fps=fps,
-        hand_in_roi=hand_in_roi, fsm_state=fsm_out["state"],
-        static_gesture=static_gesture, dynamic_event=dynamic_event,
-        triggered_action=intent_name or fsm_out["gesture_event"],
-        action_ts=action_ts,
+        hand_in_roi=hand_in_roi, fsm_state=comp.controller.state,
+        static_gesture=gesture_label, dynamic_event=last_event,
+        triggered_action=intent_name or last_event,
+        action_ts=infer_end_ts if last_event else None,
     )
-    return {"fsm_out": fsm_out, "static_gesture": static_gesture,
-            "dynamic_event": dynamic_event, "now": infer_end_ts}
+    return {"state": comp.controller.state, "gesture_label": gesture_label,
+            "dynamic_event": last_event, "arm_progress": comp.controller.arm_progress,
+            "now": infer_end_ts}
 
 
 def render_frame(comp, frame, fps, info):
-    display_label = info["dynamic_event"] or info["static_gesture"]
     comp.dashboard.render(
         frame=frame, roi_manager=comp.roi, fps=fps,
-        state=info["fsm_out"]["state"],
-        gesture=f"{display_label} [{comp.executor.active_profile}]",
-        arm_progress=info["fsm_out"]["arm_progress"], now=info["now"],
+        state=info["state"],
+        gesture=f"{info['gesture_label']} [{comp.executor.active_profile}]",
+        arm_progress=info["arm_progress"], now=info["now"],
     )
     cv2.imshow(WINDOW_NAME, frame)
 

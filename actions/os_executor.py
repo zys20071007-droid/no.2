@@ -108,9 +108,13 @@ class OSExecutor:
             return intent, label
 
         elif act_type == "scroll_dynamic":
-            # 依手指正規化位移量等比例換算滾輪刻度（畫面座標 Y 往下為正，滾輪往下為負）
+            # Continuous demo scroll emits whole ticks as amount=ticks/gain,
+            # so a 1-tick step must stay 1 tick (no min_ticks floor, which
+            # would triple every small movement). amount>0 = wheel down.
             raw_ticks = int(round(abs(scroll_amount) * self.scroll_gain))
-            mag = max(self.scroll_min_ticks, min(self.scroll_max_ticks, raw_ticks))
+            if raw_ticks == 0:
+                return None, None
+            mag = min(self.scroll_max_ticks, raw_ticks)
             direction = -1 if scroll_amount > 0 else 1
             ticks = direction * mag
             self.mouse.scroll(0, ticks)
