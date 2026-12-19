@@ -92,3 +92,10 @@ canvas {
 .demo-card.selected{border-color:#22c55e;opacity:1;box-shadow:0 0 0 3px rgba(34,197,94,.25)}
 .demo-card.confirmed{border-color:#f59e0b}
 .scroll-box{margin-top:14px;height:180px;overflow-y:auto;padding:14px;background:#11161f;border:1px solid #2b384b;border-radius:8px;line-height:1.7}
+.container{max-width:1520px}
+.workspace{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(340px,1fr);gap:18px;align-items:start}
+.panel-left{min-width:0}
+.workspace .demo-area{margin-top:0;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
+.workspace .stage{max-width:none}
+.guide{margin-top:18px}
+@media (max-width:900px){.workspace{grid-template-columns:1fr}.workspace .demo-area{position:static;max-height:none}}
