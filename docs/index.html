@@ -36,8 +36,8 @@
       <h2>手勢怎麼控制這個網頁</h2>
       <div class="guide-grid">
         <div class="guide-item"><span class="g-icon">🤏</span><strong>PINCH 捏合</strong><span>點擊／確認目前選取的卡片按鈕</span></div>
-        <div class="guide-item"><span class="g-icon">✋🤚</span><strong>左手張掌（開關）＋右手左右移</strong><span>累積位移切換卡片，不用甩</span></div>
-        <div class="guide-item"><span class="g-icon">✋↕️</span><strong>左手張掌＋右手上下移</strong><span>連續捲動：右手上移向下捲、下移向上捲，移多少捲多少</span></div>
+        <div class="guide-item"><span class="g-icon">✋🤚</span><strong>左手張掌（開關）＋右手比 OK 左右移</strong><span>累積位移切換卡片，不用甩</span></div>
+        <div class="guide-item"><span class="g-icon">✋↕️</span><strong>左手張掌＋右手比 OK 上下移</strong><span>連續捲動：右手比 OK 上移向下捲、下移向上捲，移多少捲多少；右手非 OK 不移動</span></div>
         <div class="guide-item"><span class="g-icon">👌👌</span><strong>雙手都比 OK＋拉開／靠攏</strong><span>依雙手距離連續放大／縮小示範內容，放開任一手停止</span></div>
         <div class="guide-item"><span class="g-icon">✋</span><strong>OPEN_PALM 張掌 0.6 秒</strong><span>啟動操作模式</span></div>
         <div class="guide-item"><span class="g-icon">✊</span><strong>左手握拳／放下</strong><span>停止雙手控制</span></div>
@@ -55,8 +55,8 @@
           <article class="demo-card" data-title="卡片 4"><h3>卡片 4</h3><p>雙手比 OK 拉開放大、靠攏縮小。</p><button type="button" class="card-btn">確認卡片 4</button></article>
         </div>
         <div class="scroll-box" id="scrollBox" tabindex="0">
-          <h3>捲動區（左手張掌＋右手上下）</h3>
-          <p>左手保持張掌，右手上移向下捲、下移向上捲，連續映射。</p>
+          <h3>捲動區（左手張掌＋右手 OK 上下）</h3>
+          <p>左手保持張掌，右手比 OK 上移向下捲、下移向上捲，連續映射；右手放開 OK 就停住。</p>
           <p>段落 1：手勢不只是顯示名稱，而是直接操作網頁元素。</p>
           <p>段落 2：捏合等於滑鼠點擊，滑動等於切換，食指等於滾輪。</p>
           <p>段落 3：雙手都比 OK 時，雙手距離就是縮放，內容即時放大縮小。</p>
@@ -66,7 +66,7 @@
       </div>
     </section>
 
-    <p id="logBanner" class="banner">啟動鏡頭後：左手張掌維持啟動並當開關，右手上下連續捲動、左右累積切卡；左手握拳或放下停止。單手捏合確認卡片；雙手比 OK 拉開／靠攏縮放。</p>
+    <p id="logBanner" class="banner">啟動鏡頭後：左手張掌維持啟動並當開關，右手比 OK 上下連續捲動、左右累積切卡，右手非 OK 不移動；左手握拳或放下停止。單手捏合確認卡片；雙手都比 OK 拉開／靠攏縮放（優先縮放不移動）。</p>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>

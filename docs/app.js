@@ -42,6 +42,7 @@ let modifierLostAt = 0;
 let smoothRightPalm = null; // 右手掌心 EMA
 let prevRightPalm = null;
 let horizAccum = 0;         // 左右累積位移，滿門檻切卡
+let rightOkMoving = false;  // 右手 OK 移動中（左手張掌開關 ON 時）
 let lastDelta = {x:0,y:0};
 const MODIFIER_HOLD_MS = 250;
 const PALM_EMA = 0.35;      // 越小越平滑
@@ -210,8 +211,8 @@ function detectPointScroll(indexX, indexY, now) {
 }
 
 
-function resetTwoHandAnchor(){ smoothRightPalm=null; prevRightPalm=null; horizAccum=0; lastDelta={x:0,y:0}; }
-// 雙手連續控制：左手 OPEN_PALM=開關，右手位移連續映射（非單次觸發）
+function resetTwoHandAnchor(){ smoothRightPalm=null; prevRightPalm=null; horizAccum=0; lastDelta={x:0,y:0}; rightOkMoving=false; }
+// 雙手連續控制：左手 OPEN_PALM=開關，右手比 OK 時其位移連續映射（非單次觸發）；右手非 OK 不移動
 function handleTwoHand(handsInRoi, now){
   const left = handsInRoi.find(h=>h.side==="Left");
   const right = handsInRoi.find(h=>h.side==="Right");
@@ -226,11 +227,14 @@ function handleTwoHand(handsInRoi, now){
     if(now-modifierLostAt>350){ modifierOn=false; modifierSince=0; resetTwoHandAnchor(); return null; }
   } else modifierSince=0;
   if(!modifierOn || !right){ if(!right) resetTwoHandAnchor(); return null; }
-  if(state==="COOLDOWN"){ prevRightPalm=null; smoothRightPalm=null; return null; }
+  // 右手必須比 OK 才移動頁面；非 OK 停住並重置錨點，下次比 OK 從新位置起算不跳動
+  if(right.gesture!=="OK"){ resetTwoHandAnchor(); lastDelta={x:0,y:0}; return null; }
+  if(state==="COOLDOWN"){ prevRightPalm=null; smoothRightPalm=null; rightOkMoving=false; return null; }
+  rightOkMoving=true;
   lastActiveTime=now;
-  if(!smoothRightPalm){ smoothRightPalm={x:right.palmX,y:right.palmY}; prevRightPalm={...smoothRightPalm}; return null; }
-  smoothRightPalm.x += (right.palmX-smoothRightPalm.x)*PALM_EMA;
-  smoothRightPalm.y += (right.palmY-smoothRightPalm.y)*PALM_EMA;
+  if(!smoothRightPalm){ smoothRightPalm={x:right.okX,y:right.okY}; prevRightPalm={...smoothRightPalm}; return null; }
+  smoothRightPalm.x += (right.okX-smoothRightPalm.x)*PALM_EMA;
+  smoothRightPalm.y += (right.okY-smoothRightPalm.y)*PALM_EMA;
   let dx=smoothRightPalm.x-prevRightPalm.x, dy=smoothRightPalm.y-prevRightPalm.y;
   prevRightPalm={...smoothRightPalm};
   if(Math.abs(dx)<DELTA_DEADZONE) dx=0;
@@ -395,7 +399,7 @@ hands.onResults((results) => {
         state = "ACTIVE";
         lastActiveTime = now;
         palmHistory = [];
-        logBanner.textContent = "已進入操作模式！左手張掌當開關、右手上下連續捲動、左右累積切卡；單手捏合確認，雙手比 OK 拉開/靠攏縮放，左手握拳/放下停止。";
+        logBanner.textContent = "已進入操作模式！左手張掌當開關、右手比 OK 上下連續捲動、左右累積切卡（右手非 OK 不移動）；單手捏合確認，雙手都比 OK 拉開/靠攏縮放，左手握拳/放下停止。";
       }
     } else if (state === "ACTIVE") {
       if (!modifierOn && inRoiHands.some((h) => h.gesture === "FIST")) {
@@ -430,7 +434,7 @@ hands.onResults((results) => {
   gestureLabel.textContent = okZoomActive
     ? `雙手 OK 縮放中 · ${zoomScale.toFixed(2)}x（拉開放大／靠攏縮小）`
     : modifierOn
-    ? `雙手模式 ON · 右手位移 dx ${lastDelta.x.toFixed(1)} dy ${lastDelta.y.toFixed(1)} · 切卡累積 ${Math.round(horizAccum)}/${CARD_SWITCH_PX}px`
+    ? rightOkMoving ? `右手 OK 移動中 · 位移 dx ${lastDelta.x.toFixed(1)} dy ${lastDelta.y.toFixed(1)} · 切卡累積 ${Math.round(horizAccum)}/${CARD_SWITCH_PX}px` : `雙手模式 ON · 右手比 OK 才移動（目前非 OK）`
     : (dynamicEvent || displayGesture);
 
   if (commandLabel)
