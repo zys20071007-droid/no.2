@@ -2,18 +2,24 @@ import os
 import cv2
 import numpy as np
 import yaml
+from core.paths import PROJECT_ROOT, resolve_path
 
 
 class ROIManager:
     DEFAULT_RECT=[160,60,1120,660]
-    def __init__(self, rect=None, polygon=None, config_path: str = "config/settings.yaml", rect_norm=None, polygon_norm=None, reference_size=(1280,720)):
+    def __init__(self, rect=None, polygon=None, config_path=None, rect_norm=None, polygon_norm=None, reference_size=(1280,720)):
         self.reference_size=tuple(reference_size or (1280,720))
         rw,rh=self.reference_size
         base=list(rect) if rect else list(self.DEFAULT_RECT)
         self.rect_norm=list(rect_norm) if rect_norm else [base[0]/rw,base[1]/rh,base[2]/rw,base[3]/rh]
         self.polygon_norm=[list(pt) for pt in polygon_norm] if polygon_norm else [[pt[0]/rw,pt[1]/rh] for pt in (polygon or [])]
         self._frame_shape=(rh,rw,3)
-        self.config_path=config_path
+        self.config_path=str(resolve_path(config_path or PROJECT_ROOT / 'config' / 'settings.yaml'))
+        self.polygon_mode=bool(self.polygon_norm)
+        self._dragging=False
+        self._drag_start=None
+        self._drag_current=None
+        self._draft_polygon=[]
     @property
     def rect(self):
         h,w=self._frame_shape[:2]; return [int(self.rect_norm[0]*w),int(self.rect_norm[1]*h),int(self.rect_norm[2]*w),int(self.rect_norm[3]*h)]

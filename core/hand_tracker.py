@@ -1,5 +1,7 @@
 import os
+import time
 import cv2
+from core.paths import PROJECT_ROOT, resolve_path
 import mediapipe as mp
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
@@ -20,8 +22,9 @@ class HandTracker:
         max_num_hands: int = 2,
         min_detection_confidence: float = 0.45,
         min_tracking_confidence: float = 0.15,
-        model_path: str = "models/hand_landmarker.task",
+        model_path=None,
     ):
+        model_path = str(resolve_path(model_path or PROJECT_ROOT / "models" / "hand_landmarker.task"))
         if not os.path.exists(model_path):
             raise FileNotFoundError(
                 f"找不到模型檔：{model_path}\n"
@@ -36,13 +39,15 @@ class HandTracker:
         base_options = python.BaseOptions(model_asset_path=model_path)
         options = vision.HandLandmarkerOptions(
             base_options=base_options,
-            running_mode=vision.RunningMode.IMAGE,
+            # VIDEO mode: min_tracking_confidence actually applies (IMAGE mode has no tracking state)
+            running_mode=vision.RunningMode.VIDEO,
             num_hands=max_num_hands,
             min_hand_detection_confidence=min_detection_confidence,
             min_hand_presence_confidence=min_detection_confidence,
             min_tracking_confidence=min_tracking_confidence,
         )
         self.landmarker = vision.HandLandmarker.create_from_options(options)
+        self._last_ts_ms = 0
 
     def detect(self, bgr_crop):
         if bgr_crop is None or bgr_crop.size == 0 or not getattr(self,'landmarker',None):
@@ -50,7 +55,10 @@ class HandTracker:
 
         rgb = cv2.cvtColor(bgr_crop, cv2.COLOR_BGR2RGB)
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-        results = self.landmarker.detect(mp_image)
+        # VIDEO mode needs strictly increasing timestamps (ms)
+        ts_ms = max(int(time.perf_counter() * 1000), self._last_ts_ms + 1)
+        self._last_ts_ms = ts_ms
+        results = self.landmarker.detect_for_video(mp_image, ts_ms)
         hands_data = []
 
         if results and results.hand_landmarks:

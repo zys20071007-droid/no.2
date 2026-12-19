@@ -2,9 +2,14 @@ import csv
 import glob
 import os
 import statistics
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from core.paths import PROJECT_ROOT, resolve_path
 
 
-def analyze_latest_log(log_dir: str = "logs"):
+def analyze_latest_log(log_dir=None):
+    log_dir = str(resolve_path(log_dir or PROJECT_ROOT / "logs"))
     files = sorted(glob.glob(os.path.join(log_dir, "*.csv")))
     if not files:
         print("找不到任何 logs/*.csv 紀錄檔，請先執行 python main.py。")

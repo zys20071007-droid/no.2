@@ -4,6 +4,8 @@ import yaml
 from pynput.keyboard import Controller as KeyboardController, Key
 from pynput.mouse import Controller as MouseController
 from actions.external_bridge import ExternalBridge
+from core.config_schema import validate_gestures
+from core.paths import PROJECT_ROOT, resolve_path
 
 KEY_NAME_MAP = {
     "alt": Key.alt,
@@ -37,8 +39,8 @@ APP_WHITELIST = {
 
 
 class OSExecutor:
-    def __init__(self, gestures_path: str = "config/gestures.yaml", bridge=None):
-        self.gestures_path = gestures_path
+    def __init__(self, gestures_path=None, bridge=None):
+        self.gestures_path = str(resolve_path(gestures_path or PROJECT_ROOT / "config" / "gestures.yaml"))
         self.keyboard = KeyboardController()
         self.mouse = MouseController()
         self.bridge = bridge or ExternalBridge()
@@ -58,7 +60,7 @@ class OSExecutor:
     def _load_config(self) -> dict:
         try:
             with open(self.gestures_path, "r", encoding="utf-8") as f:
-                return yaml.safe_load(f) or {}
+                return validate_gestures(yaml.safe_load(f) or {})
         except (FileNotFoundError, yaml.YAMLError, OSError):
             return {}
 
